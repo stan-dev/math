@@ -31,11 +31,13 @@ namespace math {
  * @return complex n x n solution X with std::complex<fvar> entries
  * @throw std::invalid_argument if A is not square, or if the dimensions of C
  *   do not match
+ * @throw std::domain_error if the complex Schur decomposition of A does not
+ *   converge
  */
 template <typename MatA, typename MatC,
           require_all_matrix_t<MatA, MatC>* = nullptr,
           require_any_bt_fvar<MatA, MatC>* = nullptr>
-inline auto solve_lyapunov(const MatA& A, const MatC& C) {
+inline auto solve_lyapunov(MatA&& A, MatC&& C) {
   using fvar_t = return_type_t<base_type_t<MatA>, base_type_t<MatC>>;
   using ret_type
       = Eigen::Matrix<std::complex<fvar_t>, Eigen::Dynamic, Eigen::Dynamic>;
@@ -52,22 +54,20 @@ inline auto solve_lyapunov(const MatA& A, const MatC& C) {
   using complex_inner_t = std::complex<typename fvar_t::Scalar>;
 
   // tangent of an fvar or complex<fvar> matrix, staying real or complex
-  auto tangent = [](const auto& x) {
-    return x
-        .unaryExpr([](const auto& v) {
-          if constexpr (is_complex<std::decay_t<decltype(v)>>::value) {
-            return std::complex<std::decay_t<decltype(v.real().d_)>>(
-                v.real().d_, v.imag().d_);
-          } else {
-            return v.d_;
-          }
-        })
-        .eval();
+  auto tangent = [](auto&& x) {
+    return std::forward<decltype(x)>(x).unaryExpr([](auto&& v) {
+      if constexpr (is_complex<std::decay_t<decltype(v)>>::value) {
+        return std::complex<std::decay_t<decltype(v.real().d_)>>(v.real().d_,
+                                                                 v.imag().d_);
+      } else {
+        return v.d_;
+      }
+    });
   };
 
-  const auto& A_ref = to_ref(A);
-  const auto& C_ref = to_ref(C);
-  const auto& A_val = to_ref(value_of(A_ref));
+  auto&& A_ref = to_ref(std::forward<MatA>(A));
+  auto&& C_ref = to_ref(std::forward<MatC>(C));
+  auto&& A_val = to_ref(value_of(A_ref));
   using inner_mat_t
       = Eigen::Matrix<complex_inner_t, Eigen::Dynamic, Eigen::Dynamic>;
 
@@ -81,7 +81,7 @@ inline auto solve_lyapunov(const MatA& A, const MatC& C) {
     const auto A_d = tangent(A_ref);
     rhs -= A_d * X + X * A_d.adjoint();
   }
-  inner_mat_t X_d = solve_lyapunov(A_val, rhs);
+  inner_mat_t X_d = solve_lyapunov(std::move(A_val), rhs);
   const Eigen::Index X_rows = X.rows();
   const Eigen::Index X_cols = X.cols();
   ret_type res(X_rows, X_cols);

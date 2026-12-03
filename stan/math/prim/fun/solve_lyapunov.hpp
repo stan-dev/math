@@ -28,6 +28,8 @@ namespace math {
  * @return complex n x n solution X
  * @throw std::invalid_argument if A is not square, or if the dimensions of C
  *   do not match
+ * @throw std::domain_error if the complex Schur decomposition of A does not
+ *   converge
  */
 template <typename MatA, typename MatC,
           require_all_matrix_t<MatA, MatC>* = nullptr,
@@ -50,13 +52,16 @@ inline auto solve_lyapunov(MatA&& A, MatC&& C) {
 
   // ComplexSchur needs a plain matrix (same pattern as complex_schur_decompose)
   Eigen::ComplexSchur<plain_type_t<MatA>> schur_A{eval(std::forward<MatA>(A))};
+  if (unlikely(schur_A.info() != Eigen::Success)) {
+    throw_domain_error("solve_lyapunov", "A", "",
+                       "failed complex Schur decomposition");
+  }
   auto&& U = schur_A.matrixU();
   auto&& T = schur_A.matrixT();
 
   // Y holds D = U^H C U initially; T^H is lower triangular, so Y is
   // overwritten column by column from last to first
-  auto&& C_ref = to_ref(std::forward<MatC>(C));
-  auto Y = (U.adjoint() * C_ref * U).eval();
+  auto Y = (U.adjoint() * std::forward<MatC>(C) * U).eval();
   plain_type_t<decltype(T)> Tshift = T;
   for (Eigen::Index j = n - 1; j >= 0; --j) {
     const Eigen::Index k = n - 1 - j;  // already-solved columns

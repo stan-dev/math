@@ -33,6 +33,8 @@ namespace math {
  * @return complex n x n solution X with std::complex<var> entries
  * @throw std::invalid_argument if A is not square, or if the dimensions of C
  *   do not match
+ * @throw std::domain_error if the complex Schur decomposition of A does not
+ *   converge
  */
 template <typename MatA, typename MatC,
           require_all_matrix_t<MatA, MatC>* = nullptr,
@@ -59,6 +61,10 @@ inline auto solve_lyapunov(MatA&& A, MatC&& C) {
   // ---- forward pass: identical to prim, on values ----
   Eigen::ComplexSchur<plain_type_t<decltype(value_of(arena_A))>> schur_A(
       value_of(arena_A));
+  if (unlikely(schur_A.info() != Eigen::Success)) {
+    throw_domain_error("solve_lyapunov", "A", "",
+                       "failed complex Schur decomposition");
+  }
   auto arena_U = to_arena(schur_A.matrixU());
   auto arena_T = to_arena(schur_A.matrixT());
 
