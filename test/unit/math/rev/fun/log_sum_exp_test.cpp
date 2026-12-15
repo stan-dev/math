@@ -1,7 +1,10 @@
 #include <stan/math/rev.hpp>
 #include <test/unit/math/rev/util.hpp>
 #include <test/unit/math/rev/fun/util.hpp>
+#include <test/unit/util.hpp>
 #include <gtest/gtest.h>
+#include <cmath>
+#include <limits>
 
 TEST_F(AgradRev, log_sum_exp_tests_large_values) {
   using stan::math::var;
@@ -60,4 +63,44 @@ TEST_F(AgradRev, log_sum_exp_tests_large_values) {
   var output5 = stan::math::log_sum_exp(a8, a9);
   output5.grad();
   EXPECT_FLOAT_EQ(a8.adj(), 0.0);
+}
+
+TEST_F(AgradRev, log_sum_exp_negative_infinity_has_zero_adjoint) {
+  using stan::math::log_sum_exp;
+  using stan::math::var_value;
+
+  const double neg_inf = -std::numeric_limits<double>::infinity();
+
+  Eigen::VectorXd v(4);
+  v << neg_inf, 1.0, 2.0, 3.0;
+
+  var_value<Eigen::VectorXd> x(v);
+
+  auto y = log_sum_exp(x);
+  y.grad();
+
+  Eigen::VectorXd p(4);
+  p << 0.0, std::exp(1.0), std::exp(2.0), std::exp(3.0);
+  p /= p.sum();
+
+  EXPECT_DOUBLE_EQ(0.0, x.adj()(0));
+  EXPECT_MATRIX_NEAR(x.adj(), p, 1e-12);
+}
+
+TEST_F(AgradRev, log_sum_exp_adjoint_uses_stable_softmax) {
+  using stan::math::log_sum_exp;
+  using stan::math::var_value;
+
+  Eigen::VectorXd v(4);
+  v << 629.7901581243797, 31.52411463, 608.19720553, 120.94829574;
+
+  var_value<Eigen::VectorXd> x(v);
+
+  auto y = log_sum_exp(x);
+  y.grad();
+
+  Eigen::VectorXd p = (v.array() - v.maxCoeff()).exp();
+  p /= p.sum();
+
+  EXPECT_MATRIX_NEAR(x.adj(), p, 1e-12);
 }

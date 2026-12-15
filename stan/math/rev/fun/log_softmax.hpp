@@ -7,16 +7,17 @@
 #include <stan/math/prim/meta.hpp>
 #include <stan/math/prim/err.hpp>
 #include <stan/math/prim/fun/to_ref.hpp>
-#include <stan/math/prim/fun/log_softmax.hpp>
+#include <stan/math/prim/fun/softmax_log_sum_exp.hpp>
 #include <stan/math/prim/functor/apply_vector_unary.hpp>
 
 namespace stan {
 namespace math {
 
 /**
- * Return the log softmax of the specified vector or row vector.
+ * Return the log softmax of the specified vector, row vector, or matrix.
  *
- * @tparam T a `var_value` or Eigen vector/row_vector with `var` scalar
+ * @tparam T a `var_value` or Eigen vector, row vector, or matrix with
+ *   `var` scalar
  * @param x input
  * @return log softmax of the input, or an empty result if the input is empty
  */
@@ -26,13 +27,16 @@ inline auto log_softmax(T&& x) {
   if (x_arena.size() == 0) {
     return x_arena;
   }
-  using return_t
-      = return_var_matrix_t<plain_type_t<decltype(x_arena.val())>, T>;
-  arena_t<return_t> res = log_softmax(x_arena.val());
-  reverse_pass_callback([x_arena, res]() mutable {
+  using val_t = plain_type_t<decltype(x_arena.val())>;
+  using return_t = return_var_matrix_t<val_t, T>;
+  const auto& x_val = to_ref(x_arena.val());
+  arena_t<val_t> arena_softmax;
+  const double lse = internal::softmax_log_sum_exp(x_val, arena_softmax);
+  arena_t<return_t> res = (x_val.array() - lse).matrix();
+  reverse_pass_callback([x_arena, res, arena_softmax]() mutable {
     const auto& res_adj = to_ref(res.adj());
     x_arena.adj().array()
-        += res_adj.array() - res_adj.sum() * res.val().array().exp();
+        += res_adj.array() - res_adj.sum() * arena_softmax.array();
   });
   return res;
 }

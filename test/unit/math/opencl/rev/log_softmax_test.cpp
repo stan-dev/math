@@ -34,4 +34,16 @@ TEST(OpenCLLogSoftmax, prim_rev_values_large) {
   stan::math::test::compare_cpu_opencl_prim_rev(log_softmax_functor, a);
 }
 
+TEST(OpenCLLogSoftmax, prim_rev_values_large_range) {
+  Eigen::VectorXd a(4);
+  a << 1e10, 1e10 - 1.0, 1e10 - 2.5, 1e10 - 40.0;
+  stan::math::test::compare_cpu_opencl_prim_rev(log_softmax_functor, a);
+}
+
+TEST(OpenCLLogSoftmax, prim_rev_many_small_probabilities) {
+  Eigen::VectorXd a = Eigen::VectorXd::Constant(501, -36.0);
+  a(0) = 0.0;
+  stan::math::test::compare_cpu_opencl_prim_rev(log_softmax_functor, a);
+}
+
 #endif
