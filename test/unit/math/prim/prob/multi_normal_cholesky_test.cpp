@@ -312,3 +312,34 @@ TEST(ProbDistributionsMultiNormalCholesky, WrongSize) {
   EXPECT_THROW(stan::math::multi_normal_cholesky_lpdf(y_3_2, mu_3_3, L),
                std::invalid_argument);
 }
+
+TEST(ProbDistributionsMultiNormalCholesky, InvalidCholeskyFactor) {
+  using stan::math::multi_normal_cholesky_lpdf;
+  Eigen::VectorXd y(2);
+  y << 1, -2;
+  Eigen::VectorXd mu(2);
+  mu << 0.5, 0.5;
+  std::vector<Eigen::VectorXd> y_array{y};
+  Eigen::MatrixXd Sigma(2, 2);
+  Sigma << 4, 1.2, 1.2, 2;
+  Eigen::MatrixXd L = Sigma.llt().matrixL();
+  EXPECT_FLOAT_EQ(multi_normal_cholesky_lpdf(y_array, mu, L),
+                  multi_normal_cholesky_lpdf(y, mu, L));
+
+  Eigen::MatrixXd L_negative = L;
+  L_negative(1, 1) = -L(1, 1);
+  Eigen::MatrixXd L_zero = L;
+  L_zero(1, 1) = 0;
+  for (const Eigen::MatrixXd& L_bad : {Sigma, L_negative, L_zero}) {
+    EXPECT_THROW(multi_normal_cholesky_lpdf(y, mu, L_bad), std::domain_error);
+    EXPECT_THROW(multi_normal_cholesky_lpdf(y_array, mu, L_bad),
+                 std::domain_error);
+  }
+}
+
+TEST(ProbDistributionsMultiNormalCholesky, SizeZeroVector) {
+  Eigen::VectorXd y(0);
+  Eigen::VectorXd mu(0);
+  Eigen::MatrixXd L(0, 0);
+  EXPECT_FLOAT_EQ(0, stan::math::multi_normal_cholesky_lpdf(y, mu, L));
+}
