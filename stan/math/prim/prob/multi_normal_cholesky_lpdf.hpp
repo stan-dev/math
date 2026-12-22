@@ -242,6 +242,9 @@ inline return_type_t<T_y, T_loc, T_covar> multi_normal_cholesky_lpdf(
     return T_return(0);
   }
 
+  check_cholesky_factor(function, "Cholesky decomposition of a variance matrix",
+                        L_ref);
+
   auto ops_partials = make_partials_propagator(y_ref, mu_ref, L_ref);
 
   T_partials_return logp(0);
