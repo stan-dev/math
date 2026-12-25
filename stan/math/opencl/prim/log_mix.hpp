@@ -5,6 +5,10 @@
 #include <stan/math/opencl/matrix_cl.hpp>
 #include <stan/math/opencl/kernel_generator.hpp>
 #include <stan/math/opencl/rev/operands_and_partials.hpp>
+#include <stan/math/opencl/prim/sum.hpp>
+#include <stan/math/prim/err/constraint_tolerance.hpp>
+#include <stan/math/prim/err/throw_domain_error.hpp>
+#include <cmath>
 
 namespace stan {
 namespace math {
@@ -29,7 +33,7 @@ namespace math {
  *
  * @tparam T_theta Type of theta.
  * @tparam T_lam Type of lambda.
- * @param theta std/row/col vector of mixing proportions in [0, 1].
+ * @param theta std/row/col vector of mixing proportions; must be a simplex.
  * @param lambda std/row/col vector of log densities.
  * @return log mixture of densities in specified proportion
  */
@@ -75,6 +79,12 @@ inline auto log_mix(const T_theta_cl& theta, const T_lambda_cl& lambda) {
         = expressions(lambda_not_nan, lambda_p_log_theta_expr,
                       colwise_max(lambda_p_log_theta_expr));
     check_theta_bounded = theta_bounded;
+  }
+  const double theta_sum = sum(theta_val);
+  if (!(std::fabs(1.0 - theta_sum) <= CONSTRAINT_TOLERANCE)) {
+    throw_domain_error(function, "theta", theta_sum,
+                       "is not a valid simplex. sum(theta) = ",
+                       ", but should be 1");
   }
   while (lambda_p_log_theta_colwise_max.rows() > 1) {
     lambda_p_log_theta_colwise_max
