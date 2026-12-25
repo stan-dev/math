@@ -2,10 +2,24 @@
 #include <limits>
 #include <vector>
 
+// log_mix requires theta to be a simplex. Finite differences perturb each
+// element of theta independently, so normalize theta inside the functor to
+// keep every perturbed input on the simplex.
+template <typename T>
+inline T normalize_simplex(const T& x) {
+  T y = x;
+  const auto s = stan::math::sum(x);
+  for (size_t i = 0; i < stan::math::size(x); ++i) {
+    y[i] = x[i] / s;
+  }
+  return y;
+}
+
 inline void expect_log_mix(const std::vector<double>& p,
                            const std::vector<double>& d) {
-  auto f
-      = [](const auto& x, const auto& y) { return stan::math::log_mix(x, y); };
+  auto f = [](const auto& x, const auto& y) {
+    return stan::math::log_mix(normalize_simplex(x), y);
+  };
   stan::test::ad_tolerances tols;
   tols.hessian_hessian_ = 1e-2;
   tols.hessian_fvar_hessian_ = 1e-2;
@@ -43,8 +57,9 @@ inline std::vector<Eigen::RowVectorXd> to_row_vectors(
 
 inline void expect_log_mix(const std::vector<double>& p,
                            const std::vector<std::vector<double>>& ds) {
-  auto f
-      = [](const auto& x, const auto& y) { return stan::math::log_mix(x, y); };
+  auto f = [](const auto& x, const auto& y) {
+    return stan::math::log_mix(normalize_simplex(x), y);
+  };
   stan::test::ad_tolerances tols;
   tols.hessian_hessian_ = 1e-2;
   tols.hessian_fvar_hessian_ = 1e-2;

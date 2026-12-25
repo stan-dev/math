@@ -68,7 +68,7 @@ inline double log_mix(T_theta theta, T_lambda1 lambda1, T_lambda2 lambda2) {
  * vector.
  * @tparam T_lam Type of lambda. This can be a scalar, std vector or row/column
  * vector.
- * @param theta std/row/col vector of mixing proportions in [0, 1].
+ * @param theta std/row/col vector of mixing proportions; must be a simplex.
  * @param lambda std/row/col vector of log densities.
  * @return log mixture of densities in specified proportion
  */
@@ -86,7 +86,11 @@ inline return_type_t<T_theta, T_lam> log_mix(const T_theta& theta,
   check_consistent_sizes(function, "theta", theta, "lambda", lambda);
   T_theta_ref theta_ref = theta;
   T_lam_ref lambda_ref = lambda;
-  check_bounded(function, "theta", theta_ref, 0, 1);
+  if constexpr (is_vector<T_theta>::value) {
+    check_simplex(function, "theta", as_column_vector_or_scalar(theta_ref));
+  } else {
+    check_bounded(function, "theta", theta_ref, 0, 1);
+  }
   check_finite(function, "lambda", lambda_ref);
 
   const auto& theta_dbl
@@ -136,7 +140,7 @@ inline return_type_t<T_theta, T_lam> log_mix(const T_theta& theta,
  * vector
  * @tparam T_lam Type of vector in std vector lambda. This can be std vector or
  * row/column vector.
- * @param theta std/row/col vector of mixing proportions in [0, 1].
+ * @param theta std/row/col vector of mixing proportions; must be a simplex.
  * @param lambda std vector containing std/row/col vectors of log densities.
  * @return log mixture of densities in specified proportion
  */
@@ -155,7 +159,7 @@ inline return_type_t<T_theta, std::vector<T_lam>> log_mix(
   const int M = theta.size();
 
   T_theta_ref theta_ref = theta;
-  check_bounded(function, "theta", theta_ref, 0, 1);
+  check_simplex(function, "theta", as_column_vector_or_scalar(theta_ref));
   for (int n = 0; n < N; ++n) {
     check_not_nan(function, "lambda", lambda[n]);
     check_finite(function, "lambda", lambda[n]);
