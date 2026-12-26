@@ -199,3 +199,50 @@ TEST(MatrixFunctions, LogMix_Throws) {
   EXPECT_THROW(log_mix(prob, dens_large), std::invalid_argument);
   EXPECT_THROW(log_mix(prob, std_dens_large), std::invalid_argument);
 }
+
+TEST(MatrixFunctions, LogMix_ThrowsNonSimplex) {
+  using stan::math::log_mix;
+  /**
+   * Mixing proportions must sum to one (issue #3125).
+   */
+  stan::math::vector_d prob(2);
+  prob << 0.5, 0.9;
+  stan::math::row_vector_d prob_rv(2);
+  prob_rv << 0.5, 0.9;
+  std::vector<double> prob_std{0.5, 0.9};
+
+  stan::math::vector_d dens(2);
+  dens << -1.2, -4.2;
+  stan::math::row_vector_d dens_rv(2);
+  dens_rv << -1.2, -4.2;
+  std::vector<double> dens_std{-1.2, -4.2};
+  std::vector<stan::math::vector_d> dens_arr{dens, dens};
+  std::vector<std::vector<double>> dens_std_arr{dens_std, dens_std};
+
+  EXPECT_THROW(log_mix(prob, dens), std::domain_error);
+  EXPECT_THROW(log_mix(prob, dens_rv), std::domain_error);
+  EXPECT_THROW(log_mix(prob, dens_std), std::domain_error);
+  EXPECT_THROW(log_mix(prob_rv, dens), std::domain_error);
+  EXPECT_THROW(log_mix(prob_std, dens), std::domain_error);
+  EXPECT_THROW(log_mix(prob_std, dens_std), std::domain_error);
+  EXPECT_THROW(log_mix(prob, dens_arr), std::domain_error);
+  EXPECT_THROW(log_mix(prob_rv, dens_arr), std::domain_error);
+  EXPECT_THROW(log_mix(prob_std, dens_std_arr), std::domain_error);
+
+  // proportions that sum to less than one are also rejected
+  std::vector<double> prob_small{0.2, 0.3};
+  EXPECT_THROW(log_mix(prob_small, dens_std), std::domain_error);
+  EXPECT_THROW(log_mix(prob_small, dens_std_arr), std::domain_error);
+
+  // a valid simplex is still accepted
+  std::vector<double> prob_ok{0.25, 0.75};
+  EXPECT_NO_THROW(log_mix(prob_ok, dens_std));
+  EXPECT_NO_THROW(log_mix(prob_ok, dens_std_arr));
+
+  // a zero-size theta is not a simplex
+  std::vector<double> prob_empty;
+  std::vector<double> dens_empty;
+  std::vector<std::vector<double>> dens_empty_arr;
+  EXPECT_THROW(log_mix(prob_empty, dens_empty), std::invalid_argument);
+  EXPECT_THROW(log_mix(prob_empty, dens_empty_arr), std::invalid_argument);
+}

@@ -51,6 +51,15 @@ TEST(OpenCLLogMix, error_checking) {
                std::domain_error);
   EXPECT_THROW(stan::math::log_mix(theta_cl, lambda_value_cl),
                std::domain_error);
+
+  // non-simplex theta (each element in [0, 1] but sum != 1), issue #3125
+  Eigen::VectorXd theta_nonsimplex(N);
+  theta_nonsimplex << 0.5, 0.9, 0.1;
+  stan::math::matrix_cl<double> theta_nonsimplex_cl(theta_nonsimplex);
+  EXPECT_THROW(stan::math::log_mix(theta_nonsimplex_cl, lambda1_cl),
+               std::domain_error);
+  EXPECT_THROW(stan::math::log_mix(theta_nonsimplex_cl, lambda2_cl),
+               std::domain_error);
 }
 
 auto log_mix_functor = [](const auto& theta, const auto& lambda) {
@@ -91,6 +100,7 @@ TEST(OpenCLLogMix, opencl_matches_cpu_big) {
 
   Eigen::VectorXd theta1
       = Eigen::Array<double, Eigen::Dynamic, 1>::Random(N, 1).abs();
+  theta1 /= theta1.sum();  // log_mix requires theta to be a simplex
   Eigen::VectorXd lambda1;
   std::vector<Eigen::VectorXd> lambda3;
   std::vector<Eigen::RowVectorXd> lambda4;
