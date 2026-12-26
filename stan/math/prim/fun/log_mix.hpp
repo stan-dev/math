@@ -71,6 +71,9 @@ inline double log_mix(T_theta theta, T_lambda1 lambda1, T_lambda2 lambda2) {
  * @param theta std/row/col vector of mixing proportions; must be a simplex.
  * @param lambda std/row/col vector of log densities.
  * @return log mixture of densities in specified proportion
+ * @throw std::domain_error if theta is not a simplex or lambda is not finite
+ * @throw std::invalid_argument if theta has size zero or the sizes of theta
+ * and lambda do not match
  */
 template <typename T_theta, typename T_lam,
           require_any_vector_t<T_theta, T_lam>* = nullptr>
@@ -143,6 +146,9 @@ inline return_type_t<T_theta, T_lam> log_mix(const T_theta& theta,
  * @param theta std/row/col vector of mixing proportions; must be a simplex.
  * @param lambda std vector containing std/row/col vectors of log densities.
  * @return log mixture of densities in specified proportion
+ * @throw std::domain_error if theta is not a simplex or lambda is not finite
+ * @throw std::invalid_argument if theta has size zero or the sizes of theta
+ * and each element of lambda do not match
  */
 template <typename T_theta, typename T_lam, require_vector_t<T_lam>* = nullptr>
 inline return_type_t<T_theta, std::vector<T_lam>> log_mix(

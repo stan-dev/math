@@ -238,4 +238,11 @@ TEST(MatrixFunctions, LogMix_ThrowsNonSimplex) {
   std::vector<double> prob_ok{0.25, 0.75};
   EXPECT_NO_THROW(log_mix(prob_ok, dens_std));
   EXPECT_NO_THROW(log_mix(prob_ok, dens_std_arr));
+
+  // a zero-size theta is not a simplex
+  std::vector<double> prob_empty;
+  std::vector<double> dens_empty;
+  std::vector<std::vector<double>> dens_empty_arr;
+  EXPECT_THROW(log_mix(prob_empty, dens_empty), std::invalid_argument);
+  EXPECT_THROW(log_mix(prob_empty, dens_empty_arr), std::invalid_argument);
 }
