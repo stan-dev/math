@@ -488,7 +488,8 @@ inline auto wiener4_cdf_grad_w(const T_y& y, const T_a& a, const T_v& v,
   const auto K_large = fabs(neg_v) / a * y - wdash;
   const auto lv = log1p(square(neg_v) * y);
   const auto alphK_small = factor - LOG_TWO - lv;
-  const auto arg = fmin(exp(alphK_small), 1.0);
+  // not 0, because K_large_value can also be infinite
+  const auto arg = fmin(fmax(exp(alphK_small), 1e-300), 1.0);
   const auto K_small
       = (arg == 0)
             ? INFTY
@@ -690,6 +691,9 @@ inline auto wiener_lcdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
     lcdf += log_cdf;
 
     const auto new_est_err = log_cdf + log_error_derivative - LOG_FOUR;
+    // relative to the cdf, but not below the smallest double
+    const T_partials_return log_error_gradient
+        = fmax(log_error_absolute + fmin(0.0, log_cdf), -700.0);
 
     if constexpr (!is_constant_all<T_y>::value
                   || !is_constant_all<T_t0>::value) {
@@ -700,7 +704,7 @@ inline auto wiener_lcdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
                 return internal::wiener5_density<GradientCalc::ON>(args...);
               },
               new_est_err, y_value - t0_value, a_value, v_value, w_value, 0,
-              log_error_absolute);
+              log_error_gradient);
 
       if constexpr (!is_constant_all<T_y>::value) {
         partials<0>(ops_partials)[i] = deriv_y / cdf;
@@ -717,7 +721,7 @@ inline auto wiener_lcdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
                   return internal::wiener4_cdf_grad_a(args...);
                 },
                 new_est_err, y_value - t0_value, a_value, v_value, w_value, cdf,
-                log_error_absolute)
+                log_error_gradient)
             / cdf;
     }
     if constexpr (!is_constant_all<T_w>::value) {
@@ -728,13 +732,13 @@ inline auto wiener_lcdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
                   return internal::wiener4_cdf_grad_w(args...);
                 },
                 new_est_err, y_value - t0_value, a_value, v_value, w_value, cdf,
-                log_error_absolute)
+                log_error_gradient)
             / cdf;
     }
     if constexpr (!is_constant_all<T_v>::value) {
       partials<4>(ops_partials)[i]
           = internal::wiener4_cdf_grad_v(y_value - t0_value, a_value, v_value,
-                                         w_value, cdf, log_error_absolute)
+                                         w_value, cdf, log_error_gradient)
             / cdf;
     }
   }  // for loop
