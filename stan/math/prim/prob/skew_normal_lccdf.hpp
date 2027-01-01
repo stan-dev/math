@@ -7,16 +7,11 @@
 
 namespace stan {
 namespace math {
-namespace internal {
-constexpr char skew_normal_lccdf_func[] = "skew_normal_lccdf";
-}  // namespace internal
-
 /** \ingroup prob_dists
  * Returns the log of the skew normal complementary cumulative distribution
  * function. If X ~ SkewNormal(mu, sigma, alpha), then
  * -X ~ SkewNormal(-mu, sigma, -alpha), so the ccdf at y is the cdf of
- * SkewNormal(-mu, sigma, -alpha) at -y. The upper tail is then computed
- * without the subtraction 1 - cdf.
+ * SkewNormal(-mu, sigma, -alpha) at -y.
  *
  * @tparam T_y type of the random variable
  * @tparam T_loc type of the location parameter
@@ -32,8 +27,8 @@ constexpr char skew_normal_lccdf_func[] = "skew_normal_lccdf";
 template <typename T_y, typename T_loc, typename T_scale, typename T_shape>
 inline return_type_t<T_y, T_loc, T_scale, T_shape> skew_normal_lccdf(
     const T_y& y, const T_loc& mu, const T_scale& sigma, const T_shape& alpha) {
-  return internal::skew_normal_lcdf_impl<internal::skew_normal_lccdf_func>(
-      minus(y), minus(mu), sigma, minus(alpha));
+  return internal::skew_normal_lcdf_impl("skew_normal_lccdf", minus(y),
+                                         minus(mu), sigma, minus(alpha));
 }
 
 }  // namespace math
