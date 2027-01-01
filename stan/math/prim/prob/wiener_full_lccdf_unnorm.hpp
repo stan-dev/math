@@ -246,9 +246,9 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
     T_partials_return hcubature_err
         = log_error_absolute - log_error_cdf + LOG_TWO + 1;
 
-    const auto params = std::make_tuple(y_value, a_value, v_value, w_value,
-                                        t0_value, sv_value, sw_value, st0_value,
-                                        log_error_absolute - LOG_TWO);
+    auto params = std::make_tuple(y_value, a_value, v_value, w_value, t0_value,
+                                  sv_value, sw_value, st0_value,
+                                  log_error_absolute - LOG_TWO);
 
     const T_partials_return ccdf
         = internal::wiener7_integrate_cdf<GradientCalc::OFF, GradientCalc::OFF,
@@ -264,6 +264,7 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
       // the tolerances of the gradient integrals are relative to the ccdf
       continue;
     }
+    std::get<8>(params) = fmax(std::get<8>(params) + log(ccdf), -700.0);
 
     hcubature_err = log_error_absolute - log_error_derivatives + log(fabs(ccdf))
                     + LOG_TWO + 1;
@@ -274,10 +275,6 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
     // computation of derivatives and precision checks
     if constexpr (!is_constant_all<T_y>::value
                   || !is_constant_all<T_t0>::value) {
-      // series tolerance relative to the ccdf, which divides the integral
-      const auto params_t = std::make_tuple(
-          y_value, a_value, v_value, w_value, t0_value, sv_value, sw_value,
-          st0_value, log_error_absolute - LOG_TWO + fmin(0.0, log(ccdf)));
       const T_partials_return deriv_t_7
           = -internal::wiener7_integrate_cdf<
                 GradientCalc::OFF, GradientCalc::OFF, GradientCalc::OFF,
@@ -285,7 +282,7 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
                 [&](auto&&... args) {
                   return internal::wiener5_density<GradientCalc::ON>(args...);
                 },
-                hcubature_err, params_t, dim, xmin, xmax,
+                hcubature_err, params, dim, xmin, xmax,
                 maximal_evaluations_hcubature, absolute_error_hcubature,
                 relative_error_hcubature / 2)
             / ccdf;

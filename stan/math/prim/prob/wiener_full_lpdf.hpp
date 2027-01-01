@@ -465,11 +465,8 @@ inline auto wiener_lpdf(const T_y& y, const T_a& a, const T_t0& t0,
   const auto error_bound = precision_derivatives;
   const auto log_error_derivative = log(error_bound);
   const T_partials_return absolute_error_hcubature = 0.0;
-  // eps_rel(Integration)
-  const T_partials_return relative_error_hcubature = .9 * error_bound;
-  // eps_rel(Integration) of the density: at most that of the density, 1e-6
-  const T_partials_return relative_error_density
-      = fmin(relative_error_hcubature, .9e-6);
+  const T_partials_return relative_error_hcubature
+      = .9 * fmin(error_bound, 1e-6);  // eps_rel(Integration)
   const T_partials_return log_error_absolute = log(1e-12);
   const int maximal_evaluations_hcubature = 6000;
   T_partials_return log_density = 0.0;
@@ -515,10 +512,11 @@ inline auto wiener_lpdf(const T_y& y, const T_a& a, const T_t0& t0,
                                   log_error_absolute - LOG_TWO, log_shift);
     T_partials_return density = 0.0;
     // scale the integrals by the largest density on a grid, so that they do not
-    // underflow; the finer grid is for a narrow peak between the coarse nodes
-    for (int grid_size : {2, 16}) {
+    // underflow; if both grids miss a narrow peak, do not scale
+    for (int grid_size : {2, 16, 0}) {
       log_shift = NEGATIVE_INFTY;
-      for (int j = 0; j <= (sw_value != 0 ? grid_size : 0); ++j) {
+      for (int j = 0; j <= (sw_value != 0 ? grid_size : 0) && grid_size > 0;
+           ++j) {
         const double w_grid
             = value_of_rec(w_value + sw_value * (1.0 * j / grid_size - 0.5));
         for (int k = 0; k <= (st0_value != 0 ? grid_size : 0); ++k) {
@@ -544,8 +542,8 @@ inline auto wiener_lpdf(const T_y& y, const T_a& a, const T_t0& t0,
               },
               hcubature_err, params, dim, xmin, xmax,
               maximal_evaluations_hcubature, absolute_error_hcubature,
-              relative_error_density / 2);
-      if (density > 1e-100 && density < 1e100) {
+              relative_error_hcubature / 2);
+      if (density < 1e100 && (density > 1e-100 || grid_size == 16)) {
         break;
       }
     }
