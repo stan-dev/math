@@ -34,7 +34,7 @@ template <typename T_y, typename T_a, typename T_v, typename T_w, typename T_sv,
           typename T_sw, typename T_err>
 inline auto wiener7_grad_sw(const T_y& y, const T_a& a, const T_v& v,
                             const T_w& w, const T_sv& sv, const T_sw& sw,
-                            T_err log_error, double log_shift = 0.0) {
+                            T_err log_error, double log_shift) {
   auto low = w - sw / 2.0;
   const auto lower_value = wiener5_density<GradientCalc::ON>(
       y, a, v, low, sv, log_error + log_shift, log_shift);
@@ -118,43 +118,6 @@ inline auto conditionally_grad_sw(F&& functor, T_y&& y_diff, T_a&& a, T_v&& v,
                                   T_w&& w, T_sv&& sv, T_sw&& sw,
                                   T_err log_error, double log_shift) {
   return functor(y_diff, a, v, w, sv, sw, log_error, log_shift);
-}
-
-/**
- * The log density by which the integrands of the 7-parameter model are
- * scaled: the largest log density of the 5-parameter model on a grid of
- * n + 1 points in each dimension of the integration region, corners included.
- * With n = 2 the grid is the center, the corners and the edge midpoints.
- *
- * @param y The reaction time in seconds
- * @param a The boundary separation
- * @param v The drift rate
- * @param w The relative starting point
- * @param t0 The non-decision time
- * @param sv The inter-trial variability of the drift rate
- * @param sw The inter-trial variability of the relative starting point
- * @param st0 The inter-trial variability of the non-decision time
- * @param t_max The upper limit of the integration variable for st0
- * @param n The number of grid intervals in each integration dimension
- * @return The log density, or 0 if no grid point has a finite one
- */
-inline double wiener7_log_shift(double y, double a, double v, double w,
-                                double t0, double sv, double sw, double st0,
-                                double t_max, int n) {
-  const int n_w = sw != 0 ? n : 0;
-  const int n_t = st0 != 0 ? n : 0;
-  double shift = NEGATIVE_INFTY;
-  for (int i = 0; i <= n_w; ++i) {
-    const double new_w = n_w == 0 ? w : w + sw * (1.0 * i / n_w - 0.5);
-    for (int j = 0; j <= n_t; ++j) {
-      const double y_diff = n_t == 0 ? y - t0 : y - t0 - st0 * t_max * j / n_t;
-      if (y_diff > 0) {
-        shift = fmax(shift, wiener5_density<GradientCalc::OFF>(
-                                y_diff, a, v, new_w, sv, log(1e-12)));
-      }
-    }
-  }
-  return std::isfinite(shift) ? shift : 0.0;
 }
 
 /**
@@ -544,34 +507,47 @@ inline auto wiener_lpdf(const T_y& y, const T_a& a, const T_t0& t0,
       xmax[dim - 1] = fmin(1.0, (y_value - t0_value) / st0_value);
     }
 
-    // every integral is scaled by exp(-log_shift), so that it cannot underflow
-    const double t_max = st0_value != 0 ? value_of_rec(xmax[dim - 1]) : 0.0;
-    const auto log_shift_on_grid = [&](int n) {
-      return internal::wiener7_log_shift(
-          value_of_rec(y_value), value_of_rec(a_value), value_of_rec(v_value),
-          value_of_rec(w_value), value_of_rec(t0_value), value_of_rec(sv_value),
-          value_of_rec(sw_value), value_of_rec(st0_value), t_max, n);
-    };
-    double log_shift = log_shift_on_grid(2);
     T_partials_return hcubature_err
         = log_error_absolute - log_error_density + LOG_TWO + 1;
+    double log_shift = 0.0;
     auto params = std::make_tuple(y_value, a_value, v_value, w_value, t0_value,
                                   sv_value, sw_value, st0_value,
                                   log_error_absolute - LOG_TWO, log_shift);
-    const auto integrate_density = [&]() {
-      return internal::wiener7_integrate<GradientCalc::OFF, GradientCalc::OFF>(
-          [](auto&&... args) {
-            return internal::wiener5_density<GradientCalc::ON>(args...);
-          },
-          hcubature_err, params, dim, xmin, xmax, maximal_evaluations_hcubature,
-          absolute_error_hcubature, relative_error_density / 2);
-    };
-    T_partials_return density = integrate_density();
-    if (!(density > 1e-100 && density < 1e100)) {
-      // the coarse grid missed the region where the density is largest
-      log_shift = log_shift_on_grid(16);
+    T_partials_return density = 0.0;
+    // scale the integrals by the largest density on a grid, so that they do not
+    // underflow; the finer grid is for a narrow peak between the coarse nodes
+    for (int grid_size : {2, 16}) {
+      log_shift = NEGATIVE_INFTY;
+      for (int j = 0; j <= (sw_value != 0 ? grid_size : 0); ++j) {
+        const double w_grid
+            = value_of_rec(w_value + sw_value * (1.0 * j / grid_size - 0.5));
+        for (int k = 0; k <= (st0_value != 0 ? grid_size : 0); ++k) {
+          const double y_diff = value_of_rec(
+              y_value - t0_value - st0_value * xmax[dim - 1] * k / grid_size);
+          if (y_diff > 0) {
+            log_shift
+                = fmax(log_shift,
+                       internal::wiener5_density<GradientCalc::OFF>(
+                           y_diff, value_of_rec(a_value), value_of_rec(v_value),
+                           w_grid, value_of_rec(sv_value), log(1e-12)));
+          }
+        }
+      }
+      if (!std::isfinite(log_shift)) {
+        log_shift = 0.0;
+      }
       std::get<9>(params) = log_shift;
-      density = integrate_density();
+      density
+          = internal::wiener7_integrate<GradientCalc::OFF, GradientCalc::OFF>(
+              [](auto&&... args) {
+                return internal::wiener5_density<GradientCalc::ON>(args...);
+              },
+              hcubature_err, params, dim, xmin, xmax,
+              maximal_evaluations_hcubature, absolute_error_hcubature,
+              relative_error_density / 2);
+      if (density > 1e-100 && density < 1e100) {
+        break;
+      }
     }
     log_density += log_shift + log(density);
     hcubature_err = log_error_absolute - log_error_derivative
@@ -667,12 +643,11 @@ inline auto wiener_lpdf(const T_y& y, const T_a& a, const T_t0& t0,
               sv_value, sw_value, log_error_absolute - LOG_TWO, log_shift);
         } else {
           // integrate over the st0 variable only, within its limits
-          const Eigen::Matrix<T_partials_return, -1, 1> xmin_st0 = xmin.tail(1);
           const Eigen::Matrix<T_partials_return, -1, 1> xmax_st0 = xmax.tail(1);
           derivative = internal::wiener7_integrate<GradientCalc::ON,
                                                    GradientCalc::OFF>(
               [](auto&&... args) { return internal::wiener7_grad_sw(args...); },
-              hcubature_err, params, 1, xmin_st0, xmax_st0,
+              hcubature_err, params, 1, xmin, xmax_st0,
               maximal_evaluations_hcubature, absolute_error_hcubature,
               relative_error_hcubature / 2);
         }

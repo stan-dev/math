@@ -169,7 +169,7 @@ inline auto wiener7_integrate_cdf(const Wiener7FunctorT& wiener7_functor,
           }
           // a trial that starts after y has cdf 0 and ccdf P
           const bool before_start = y - new_t0 <= 0;
-          if (before_start && (!Ccdf || GradT || Distribution)) {
+          if (before_start && !Ccdf) {
             return ret_t(0.0);
           }
           const ret_t y_diff = before_start ? ret_t(0.0) : ret_t(y - new_t0);

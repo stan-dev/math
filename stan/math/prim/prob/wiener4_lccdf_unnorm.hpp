@@ -199,37 +199,8 @@ inline auto wiener4_log_ccdf_series(const T_y& y, const T_a& a, const T_v& v,
 }
 
 /**
- * Log of the wiener4 ccdf, P - F: log(P - F) where F < P / 2, otherwise the
- * large-time series of P - F (wiener4_log_ccdf_series). For y <= 0 the
- * ccdf is P.
- *
- * @param y The reaction time in seconds
- * @param a The boundary separation
- * @param v The drift rate
- * @param w The relative starting point
- * @param log_err The log error tolerance, relative to P (for F) and to
- * P - F (for the series)
- * @return log ccdf
- */
-template <typename T_y, typename T_a, typename T_w, typename T_v,
-          typename T_err>
-inline auto wiener4_log_ccdf(const T_y& y, const T_a& a, const T_v& v,
-                             const T_w& w, T_err log_err) {
-  using ret_t = return_type_t<T_y, T_a, T_v, T_w>;
-  const auto log_p = log_wiener_prob_hit_upper(a, v, w);
-  if (y <= 0) {
-    return ret_t(log_p);
-  }
-  const auto log_f = wiener4_distribution<GradientCalc::OFF>(
-      y, a, v, w, log_err + fmin(0.0, fmax(log_p, -1e3)));
-  if (log_f < log_p - LOG_TWO) {
-    return ret_t(log_diff_exp(log_p, log_f));
-  }
-  return ret_t(wiener4_log_ccdf_series<false>(y, a, v, w, log_err)[0]);
-}
-
-/**
- * Calculate wiener4 ccdf (natural-scale), see wiener4_log_ccdf
+ * Calculate wiener4 ccdf (natural-scale): P - F where F < P / 2, otherwise the
+ * large-time series of P - F. For y <= 0 the ccdf is P.
  *
  * @param y The reaction time in seconds
  * @param a The boundary separation
@@ -243,7 +214,17 @@ template <typename T_y, typename T_a, typename T_w, typename T_v,
           typename T_err>
 inline auto wiener4_ccdf(const T_y& y, const T_a& a, const T_v& v, const T_w& w,
                          T_err log_err = log(1e-12)) noexcept {
-  return exp(wiener4_log_ccdf(y, a, v, w, log_err));
+  using ret_t = return_type_t<T_y, T_a, T_w, T_v>;
+  const auto log_prob_hit_upper = log_wiener_prob_hit_upper(a, v, w);
+  if (y <= 0) {
+    return ret_t(exp(log_prob_hit_upper));
+  }
+  const auto log_cdf = wiener4_distribution<GradientCalc::OFF>(
+      y, a, v, w, log_err + fmin(0.0, fmax(log_prob_hit_upper, -1e3)));
+  if (log_cdf < log_prob_hit_upper - LOG_TWO) {
+    return ret_t(exp(log_diff_exp(log_prob_hit_upper, log_cdf)));
+  }
+  return ret_t(exp(wiener4_log_ccdf_series<false>(y, a, v, w, log_err)[0]));
 }
 
 /**
