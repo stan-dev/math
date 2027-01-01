@@ -479,18 +479,19 @@ inline auto hcubature(const F& integrand, const ParsTuple& pars, const int dim,
     }
     box_t box1(std::move(ma), box.b_, result_1, kdivide_1);
     box_t box2(box.a_, std::move(mb), result_2, kdivide_2);
-    result += result_1 + result_2 - box.I_;
-    err += err_1 + err_2 - err_vec[err_idx];
     // The halves replace the box, so that its integral is not counted twice
     ms[err_idx] = std::move(box1);
     err_vec[err_idx] = err_1;
     ms.push_back(std::move(box2));
     err_vec.push_back(err_2);
+    // new sums: an update would keep the rounding error of the first boxes
+    result = 0.0;
+    err = 0.0;
+    for (size_t i = 0; i < ms.size(); ++i) {
+      result += ms[i].I_;
+      err += err_vec[i];
+    }
     numevals += 2 * evals_per_box;
-  }
-  result = 0.0;
-  for (auto&& box : ms) {
-    result += box.I_;
   }
   return result;
 }  // hcubature
