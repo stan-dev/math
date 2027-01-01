@@ -22,8 +22,7 @@ static constexpr const char* phi_approx_device_function
            * @return Phi_approx(x)
            */
           inline double Phi_approx(double x) {
-            const double x_squared = x * x;
-            return inv_logit(0.07056 * x * x_squared + 1.5976 * x);
+            return inv_logit(0.07056 * x * (x * x) + 1.5976 * x);
           }
           // \cond
           ) "\n#endif\n";  // NOLINT

@@ -22,8 +22,7 @@ namespace math {
  */
 template <typename T>
 inline fvar<T> Phi_approx(const fvar<T>& x) {
-  const fvar<T> x_squared = x * x;
-  return inv_logit(0.07056 * x * x_squared + 1.5976 * x);
+  return inv_logit(0.07056 * x * (x * x) + 1.5976 * x);
 }
 
 }  // namespace math
