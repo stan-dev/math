@@ -6,10 +6,8 @@
 
 namespace stan {
 namespace test {
-// Reference values of beta(a, b) from mpmath (mp.beta, checked against
-// exp(loggamma(a) + loggamma(b) - loggamma(a + b)) and, for the argument 2,
-// against 1 / (b (b + 1))). Columns: a, b, beta(a, b). One argument is
-// large, in both argument orders.
+// Columns: a, b, beta(a, b) from mpmath. One argument is large, in both
+// argument orders.
 inline const std::vector<std::array<double, 3>> beta_large_reference{{
     {0.5, 1000000.0, 0.0017724540724622611},
     {1000000.0, 0.5, 0.0017724540724622611},

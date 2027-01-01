@@ -44,10 +44,8 @@ namespace math {
    \end{cases}
    \f]
  *
- * For finite positive arguments the value is exp(lbeta(a, b)).  The
- * difference lgamma(a) + lgamma(b) - lgamma(a + b) has a relative error
- * of about b log(b) times the machine epsilon for large b; lbeta does
- * not.  Other arguments use the lgamma difference.
+ * For finite positive arguments the value is `exp(lbeta(a, b))`, which
+ * keeps its accuracy for large arguments.
  *
  * @tparam T1 type of first value
  * @tparam T2 type of second value

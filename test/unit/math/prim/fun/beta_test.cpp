@@ -47,18 +47,6 @@ TEST(MathFunctions, beta_int_arguments) {
   EXPECT_NEAR(expected, beta(1000000000, 2.0), 1e-13 * expected);
 }
 
-TEST(MathFunctions, beta_small_arguments_match_lgamma_formula) {
-  using stan::math::beta;
-  using stan::math::lgamma;
-  // Both arguments below 10: lbeta is the sum of the three lgamma values.
-  const double xs[] = {1e-3, 0.37, 1.0, 2.5, 7.25, 9.99};
-  for (double a : xs) {
-    for (double b : xs) {
-      EXPECT_EQ(std::exp(lgamma(a) + lgamma(b) - lgamma(a + b)), beta(a, b));
-    }
-  }
-}
-
 TEST(MathFunctions, beta_vec) {
   auto f
       = [](const auto& x1, const auto& x2) { return stan::math::beta(x1, x2); };

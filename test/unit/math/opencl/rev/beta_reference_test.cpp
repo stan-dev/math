@@ -6,6 +6,7 @@
 #include <test/unit/math/prim/fun/beta_reference.hpp>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 namespace beta_reference_test {
 
@@ -56,8 +57,9 @@ TEST(OpenCL_beta, edge_values_match_cpu) {
   using stan::math::matrix_cl;
   const double inf = std::numeric_limits<double>::infinity();
   const double nan = std::numeric_limits<double>::quiet_NaN();
-  const double edges[] = {nan, 0.0, -0.5, -2.5, inf, 1e-300, 0.5, 2.0, 1.7e308};
-  const int m = sizeof(edges) / sizeof(edges[0]);
+  const std::vector<double> edges{nan,    0.0, -0.5, -2.5,   inf,
+                                  1e-300, 0.5, 2.0,  1.7e308};
+  const int m = edges.size();
   Eigen::VectorXd a(m * m);
   Eigen::VectorXd b(m * m);
   for (int i = 0; i < m; ++i) {
