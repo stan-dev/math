@@ -109,93 +109,50 @@ inline auto wiener_prob_derivative_term(const T_a& a, const T_v& v,
  * @param v The drift rate
  * @param w The relative starting point
  * @param log_err The log error tolerance, relative to P - F
- * @return log(P - F), then its derivatives with respect to a, w and v
- * (0 if not Grad)
+ * @return log(P - F), then its derivatives with respect to a, w and v, which
+ * are valid only if Grad
  */
 template <bool Grad, typename T_y, typename T_a, typename T_v, typename T_w,
           typename T_err>
 inline auto wiener4_log_ccdf_series(const T_y& y, const T_a& a, const T_v& v,
                                     const T_w& w, T_err log_err) {
   using ret_t = return_type_t<T_y, T_a, T_v, T_w>;
-  const auto u = 1.0 - w;
-  const auto b = -v;
-  const auto pi_a_sq = square(pi() / a);
-  const auto c = 0.5 * pi_a_sq * y;
-  const auto log_a_pi_sq = 2.0 * (log(a) - LOG_PI);
-  // bound of |derivative term| / (k |value term bound|)
-  const auto log_grad_mult
-      = log(pi_a_sq * y / a + 2.0 / a + pi() + 2.0 * fabs(b) / pi_a_sq);
-  ret_t s_pos = NEGATIVE_INFTY;
-  ret_t s_neg = NEGATIVE_INFTY;
-  ret_t ga_pos = NEGATIVE_INFTY;
-  ret_t ga_neg = NEGATIVE_INFTY;
-  ret_t gu_pos = NEGATIVE_INFTY;
-  ret_t gu_neg = NEGATIVE_INFTY;
-  ret_t gb_pos = NEGATIVE_INFTY;
-  ret_t gb_neg = NEGATIVE_INFTY;
-  const auto add
-      = [](ret_t& pos, ret_t& neg, const ret_t& log_term, bool positive) {
-          if (positive) {
-            pos = log_sum_exp(pos, log_term);
-          } else {
-            neg = log_sum_exp(neg, log_term);
-          }
-        };
-  constexpr int max_terms = 100000;
-  for (int k = 1; k <= max_terms; ++k) {
-    const double kd = k;
-    const auto d_k = square(b) + kd * kd * pi_a_sq;
-    const auto log_e_d = -kd * kd * c - log(d_k);
-    const auto sin_k = sin(kd * pi() * u);
-    if (sin_k != 0) {
-      const ret_t log_term = log(kd) + log_e_d + log(fabs(sin_k));
-      add(s_pos, s_neg, log_term, sin_k > 0);
-      if constexpr (Grad) {
-        add(ga_pos, ga_neg,
-            log_term + log(kd * kd * pi_a_sq * (y + 2.0 / d_k) / a), sin_k > 0);
-        if (b != 0) {
-          add(gb_pos, gb_neg, log_term + log(2.0 * fabs(b) / d_k),
-              (sin_k > 0) == (b < 0));
-        }
-      }
-    }
+  const auto one_m_w = 1.0 - w;
+  const auto first_rate = square(pi() / a);
+  // bound of a derivative term relative to k^2 times the bound of a sum term
+  const auto grad_bound
+      = first_rate * y / a + 2.0 / a + pi() + 2.0 * fabs(v) / first_rate;
+  const auto tolerance = 0.5 * first_rate * exp(log_err);
+  ret_t sum = 0.0;
+  ret_t sum_a = 0.0;
+  ret_t sum_w = 0.0;
+  ret_t sum_v = 0.0;
+  for (int k = 1; k <= 100000; ++k) {
+    const double k_pi = k * pi();
+    const auto rate = square(k_pi / a);
+    const auto denominator = square(v) + rate;
+    // relative to the first term, so that the sum does not underflow
+    const auto decay = exp(-0.5 * (rate - first_rate) * y);
+    const auto weight = k * decay / denominator;
+    const auto term = weight * sin(k_pi * one_m_w);
+    sum += term;
     if constexpr (Grad) {
-      const auto cos_k = cos(kd * pi() * u);
-      if (cos_k != 0) {
-        add(gu_pos, gu_neg, 2.0 * log(kd) + LOG_PI + log_e_d + log(fabs(cos_k)),
-            cos_k > 0);
-      }
+      sum_a += term * rate * (y + 2.0 / denominator) / a;
+      sum_w -= weight * k_pi * cos(k_pi * one_m_w);
+      sum_v -= term * 2.0 * v / denominator;
     }
-    const auto ratio = (Grad ? 2.0 : 1.0) * exp(-(2.0 * kd + 3.0) * c);
-    if (s_pos > s_neg && ratio < 0.5) {
-      const auto log_tail
-          = log_a_pi_sq - square(kd + 1.0) * c - log1m(ratio)
-            + (Grad ? log(kd + 1.0) + log_grad_mult : -log(kd + 1.0));
-      if (log_tail <= log_err + log_diff_exp(s_pos, s_neg)) {
-        break;
-      }
+    const auto next_ratio = exp(-(k + 0.5) * first_rate * y);
+    const auto tail_factor = Grad ? (k + 1) * grad_bound : 1.0 / (k + 1);
+    if (next_ratio < 0.25
+        && decay * next_ratio * tail_factor <= tolerance * sum) {
+      break;
     }
   }
-  const ret_t log_s = s_pos > s_neg ? ret_t(log_diff_exp(s_pos, s_neg))
-                                    : ret_t(NEGATIVE_INFTY);
-  std::array<ret_t, 4> out{ret_t(LOG_TWO + LOG_PI - 2.0 * log(a) - u * a * b
-                                 - 0.5 * square(b) * y + log_s),
-                           ret_t(0.0), ret_t(0.0), ret_t(0.0)};
-  if constexpr (Grad) {
-    const auto ratio_to_s = [&log_s](const ret_t& pos, const ret_t& neg) {
-      if (pos > neg) {
-        return ret_t(exp(log_diff_exp(pos, neg) - log_s));
-      }
-      if (neg > pos) {
-        return ret_t(-exp(log_diff_exp(neg, pos) - log_s));
-      }
-      return ret_t(0.0);
-    };
-    out[1] = -2.0 / a - u * b + ratio_to_s(ga_pos, ga_neg);
-    out[2] = a * b - ratio_to_s(gu_pos, gu_neg);
-    out[3] = u * a + b * y - ratio_to_s(gb_pos, gb_neg);
-  }
-  return out;
+  return std::array<ret_t, 4>{
+      LOG_TWO + LOG_PI - 2.0 * log(a) + one_m_w * a * v
+          - 0.5 * (square(v) + first_rate) * y + log(fmax(sum, 0.0)),
+      -2.0 / a + one_m_w * v + sum_a / sum, -a * v + sum_w / sum,
+      one_m_w * a - v * y + sum_v / sum};
 }
 
 /**
@@ -453,7 +410,7 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
     // P - F loses digits where F is close to P; its large-time series does not
     const bool use_series = !(log_cdf < log_prob_hit_upper - LOG_TWO);
     constexpr bool grad_series = !is_constant_all<T_a, T_w, T_v>::value;
-    std::array<T_partials_return, 4> series{0.0, 0.0, 0.0, 0.0};
+    std::array<T_partials_return, 4> series{};
     T_partials_return log_ccdf_single_value;
     if (use_series) {
       series = internal::wiener4_log_ccdf_series<grad_series>(
