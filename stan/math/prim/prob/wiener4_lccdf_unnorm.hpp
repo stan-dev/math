@@ -95,6 +95,8 @@ inline auto wiener_prob_derivative_term(const T_a& a, const T_v& v,
  * Whether the large-time series of the wiener4 ccdf, P - F, is more accurate
  * than the difference: F is at least P / 2, and a bound of the sum of the
  * absolute terms of the series is not much larger than P.
+ * Neither form is accurate if (1 - w) a |v| is above about 90 and y is above
+ * about 1.5 (1 - w) a / |v|.
  *
  * @tparam T_y type of reaction time
  * @tparam T_a type of boundary separation
