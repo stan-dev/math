@@ -18,8 +18,8 @@ inline void expect_relative(double expected, double actual) {
   EXPECT_NEAR(expected, actual, 1e-12 * std::fabs(expected));
 }
 
-// Compares f(y, mu, sigma, alpha) and its partials with each row, and the
-// vectorized call over all rows with their sum.
+// Compares f(y, mu, sigma, alpha) with each row, with no or one autodiff
+// argument, and the vectorized call over all rows with their sum.
 template <typename F>
 void expect_rows(const std::vector<ref_row>& rows, const F& f) {
   using stan::math::var;
@@ -34,6 +34,12 @@ void expect_rows(const std::vector<ref_row>& rows, const F& f) {
     sigma.emplace_back(row.sigma);
     alpha.emplace_back(row.alpha);
     expect_relative(row.value, f(row.y, row.mu, row.sigma, row.alpha));
+    var y_only = row.y;
+    f(y_only, row.mu, row.sigma, row.alpha).grad();
+    expect_relative(row.d_y, y_only.adj());
+    var alpha_only = row.alpha;
+    f(row.y, row.mu, row.sigma, alpha_only).grad();
+    expect_relative(row.d_alpha, alpha_only.adj());
     sum += row.value;
   }
   var lp = f(y, mu, sigma, alpha);

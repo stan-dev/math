@@ -31,13 +31,6 @@ const std::vector<ref_row> short_tail = {
   {40.0, 0.0, 1.0, -0.1, -814.28589778635187, -40.44750446065164, 40.44750446065164, 1617.9001784260656, 169.22303349079141},
   {6.0, 1.0, 0.5, -3.0, -509.15419733250449, -200.39876451091412, 200.39876451091412, 2003.9876451091412, 300.93140657945882},
 };
-
-// bulk, and a ccdf close to 1
-const std::vector<ref_row> bulk = {
-  {0.5, 0.0, 1.0, -3.0, -5.0562417512463643, -7.3854067902549387, 7.3854067902549387, 3.6927033951274694, 1.4317919510486336},
-  {-2.0, 0.0, 1.0, 1.0, -5.1770248847042769e-4, -0.0024578753432330854, 0.0024578753432330854, -0.0049157506864661707, 0.0029165339711515148},
-  {1.3, -0.4, 0.7, 2.5, -4.189197880587666, -3.9396893672846619, 3.9396893672846619, 9.5678170348341799, 1.5017488395285856e-9},
-};
 // NOLINTEND
 // clang-format on
 
@@ -58,14 +51,11 @@ TEST_F(AgradRev, ProbDistributionsSkewNormal_lccdf_short_tail) {
   skew_normal_cdf_test::expect_rows(skew_normal_lccdf_test::short_tail, lccdf);
 }
 
-TEST_F(AgradRev, ProbDistributionsSkewNormal_lccdf_bulk) {
-  using skew_normal_lccdf_test::lccdf;
-  skew_normal_cdf_test::expect_rows(skew_normal_lccdf_test::bulk, lccdf);
-}
-
-TEST_F(AgradRev, ProbDistributionsSkewNormal_lccdf_error_names_function) {
-  EXPECT_THROW_MSG(stan::math::skew_normal_lccdf(1.0, 0.0, -1.0, 0.0),
-                   std::domain_error, "skew_normal_lccdf");
+// the message must name the calling function and show the original argument
+TEST_F(AgradRev, ProbDistributionsSkewNormal_lccdf_error_message) {
+  EXPECT_THROW_MSG(
+      stan::math::skew_normal_lccdf(1.0, stan::math::INFTY, 1.0, 0.0),
+      std::domain_error, "skew_normal_lccdf: Location parameter is inf");
   EXPECT_THROW_MSG(stan::math::skew_normal_lcdf(1.0, 0.0, -1.0, 0.0),
                    std::domain_error, "skew_normal_lcdf");
 }

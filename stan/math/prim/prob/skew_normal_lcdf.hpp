@@ -20,7 +20,6 @@
 #include <stan/math/prim/fun/square.hpp>
 #include <stan/math/prim/functor/partials_propagator.hpp>
 #include <array>
-#include <cmath>
 
 namespace stan {
 namespace math {
@@ -50,9 +49,10 @@ inline constexpr std::array<double, 23> skew_normal_gl_weights = {
 // clang-format on
 
 /**
- * Log of the skew normal cdf. `skew_normal_lccdf` calls this function with
- * reflected arguments.
+ * Log of the skew normal cdf, or of its complement if `reflect` is true: if
+ * X ~ SkewNormal(mu, sigma, alpha), then -X ~ SkewNormal(-mu, sigma, -alpha).
  *
+ * @tparam reflect true for the complement
  * @tparam T_y type of the random variable
  * @tparam T_loc type of the location parameter
  * @tparam T_scale type of the scale parameter
@@ -64,7 +64,8 @@ inline constexpr std::array<double, 23> skew_normal_gl_weights = {
  * @param alpha shape parameter
  * @return The log of the product of the skew normal cdfs.
  */
-template <typename T_y, typename T_loc, typename T_scale, typename T_shape>
+template <bool reflect, typename T_y, typename T_loc, typename T_scale,
+          typename T_shape>
 inline return_type_t<T_y, T_loc, T_scale, T_shape> skew_normal_lcdf_impl(
     const char* function, const T_y& y, const T_loc& mu, const T_scale& sigma,
     const T_shape& alpha) {
@@ -74,6 +75,7 @@ inline return_type_t<T_y, T_loc, T_scale, T_shape> skew_normal_lcdf_impl(
   using T_sigma_ref = ref_type_t<T_scale>;
   using T_alpha_ref = ref_type_t<T_shape>;
   constexpr bool calc_d_z = is_any_autodiff_v<T_y, T_loc, T_scale>;
+  constexpr double sign = reflect ? -1.0 : 1.0;
   check_consistent_sizes(function, "Random variable", y, "Location parameter",
                          mu, "Scale parameter", sigma, "Shape parameter",
                          alpha);
@@ -101,11 +103,12 @@ inline return_type_t<T_y, T_loc, T_scale, T_shape> skew_normal_lcdf_impl(
   T_partials_return cdf_log(0.0);
   for (size_t n = 0; n < N; n++) {
     const T_partials_return sigma_val = sigma_vec.val(n);
-    const T_partials_return z = (y_vec.val(n) - mu_vec.val(n)) / sigma_val;
+    const T_partials_return z
+        = sign * (y_vec.val(n) - mu_vec.val(n)) / sigma_val;
     if (z == NEGATIVE_INFTY) {
       cdf_log += NEGATIVE_INFTY;
     } else if (z != INFTY) {
-      const T_partials_return alpha_val = alpha_vec.val(n);
+      const T_partials_return alpha_val = sign * alpha_vec.val(n);
       const T_partials_return alpha_z = alpha_val * z;
       const T_partials_return z_sq = square(z);
       const T_partials_return alpha_z_sq = square(alpha_z);
@@ -158,19 +161,19 @@ inline return_type_t<T_y, T_loc, T_scale, T_shape> skew_normal_lcdf_impl(
       }
       cdf_log += log_cdf;
       if constexpr (calc_d_z) {
-        const T_partials_return d_y = d_z / sigma_val;
+        const T_partials_return d_z_over_sigma = d_z / sigma_val;
         if constexpr (is_autodiff_v<T_y>) {
-          partials<0>(ops_partials)[n] += d_y;
+          partials<0>(ops_partials)[n] += sign * d_z_over_sigma;
         }
         if constexpr (is_autodiff_v<T_loc>) {
-          partials<1>(ops_partials)[n] -= d_y;
+          partials<1>(ops_partials)[n] -= sign * d_z_over_sigma;
         }
         if constexpr (is_autodiff_v<T_scale>) {
-          partials<2>(ops_partials)[n] -= d_y * z;
+          partials<2>(ops_partials)[n] -= d_z_over_sigma * z;
         }
       }
       if constexpr (is_autodiff_v<T_shape>) {
-        partials<3>(ops_partials)[n] += d_alpha;
+        partials<3>(ops_partials)[n] += sign * d_alpha;
       }
     }
   }
@@ -195,8 +198,8 @@ inline return_type_t<T_y, T_loc, T_scale, T_shape> skew_normal_lcdf_impl(
 template <typename T_y, typename T_loc, typename T_scale, typename T_shape>
 inline return_type_t<T_y, T_loc, T_scale, T_shape> skew_normal_lcdf(
     const T_y& y, const T_loc& mu, const T_scale& sigma, const T_shape& alpha) {
-  return internal::skew_normal_lcdf_impl("skew_normal_lcdf", y, mu, sigma,
-                                         alpha);
+  return internal::skew_normal_lcdf_impl<false>("skew_normal_lcdf", y, mu,
+                                                sigma, alpha);
 }
 
 }  // namespace math
