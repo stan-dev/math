@@ -244,11 +244,8 @@ TEST(laplace_latent_tol_rng, solver_2_draw_uses_laplace_covariance) {
 }
 
 namespace {
-// Longitudinal part of a nonlinear joint model for tumor size:
-// y ~ normal(m, sigma * m) with
-//   m(t) = bsld * (phi * exp(-d * t) + (1 - phi) * exp(g * t)),
-// and 4 latent variables on the log or logit scale of (bsld, d, g, phi).
-// The log likelihood is not concave in theta.
+// Tumor size model with 4 latent variables on the log or logit scale of
+// (bsld, d, g, phi); the log likelihood is not concave in theta.
 struct tumor_size_likelihood {
   template <typename Theta>
   auto operator()(const Theta& theta, const Eigen::VectorXd& y,
@@ -294,11 +291,8 @@ auto tumor_size_solve(double tolerance) {
 }
 }  // namespace
 
-// The returned mean must be the final Newton iterate.  Before exact
-// convergence, K * grad log p(y | theta) differs from the iterate by
-// K * grad log p(theta | y).  Here the posterior is much narrower than the
-// prior, and with tolerance 1e-6 the final iterate is 0.0012 posterior sd from
-// the mode, while K * grad log p(y | theta) is 0.53 sd from it.
+// The returned mean must be the final Newton iterate, here 0.0012 posterior sd
+// from the mode; K * grad log p(y | theta) is 0.53 sd from it.
 TEST(laplace_latent_solve, mean_is_final_iterate_tumor_size) {
   auto [mean_ref, chol_ref] = tumor_size_solve(1e-14);
   const Eigen::VectorXd post_sd

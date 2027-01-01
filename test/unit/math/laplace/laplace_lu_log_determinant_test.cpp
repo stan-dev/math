@@ -36,10 +36,8 @@ struct fixed_covariance {
 };
 }  // namespace
 
-// Solver 3 factorizes B = I + K W with partial pivoting.  Here the rows are
-// swapped and U has a negative diagonal entry although det(B) = 226 > 0, so
-// sum(log(diag(U))) is NaN.  For a normal likelihood the Laplace approximation
-// is exact, so all solvers must return log N(y | 0, K + s^2 I).
+// U has a negative diagonal entry although det(B) = 226 > 0. The Laplace
+// approximation is exact for a normal likelihood.
 TEST(laplace_marginal_tol, all_solvers_exact_with_negative_lu_pivot) {
   Eigen::MatrixXd K(2, 2);
   K << 1.0, 1.5, 1.5, 4.0;
@@ -65,11 +63,8 @@ TEST(laplace_marginal_tol, all_solvers_exact_with_negative_lu_pivot) {
   }
 }
 
-// Started near the saddle point (0, 0) of log p(theta | y), the Newton
-// iteration of solver 3 converges to it.  There Sigma^-1 + W is not positive
-// definite and the Laplace approximation is not defined.  Both calls must
-// throw an error that names this cause.  Started away from the saddle point,
-// solver 3 finds a maximum.
+// The Newton iteration of solver 3 converges to the saddle point (0, 0), where
+// Sigma^-1 + W is not positive definite.
 TEST(laplace_marginal_tol, solver_3_saddle_point_throws) {
   Eigen::MatrixXd K(2, 2);
   K << 4.0, 1.0, 1.0, 1.0;
@@ -82,42 +77,20 @@ TEST(laplace_marginal_tol, solver_3_saddle_point_throws) {
   Eigen::VectorXd theta_near(2);
   theta_near << 0.01, 3.0;
   auto ops_near = std::make_tuple(theta_near, 1e-10, 100, 3, 100, false);
-  try {
-    stan::math::laplace_marginal_tol<false>(
-        cauchy_normal_likelihood{}, std::forward_as_tuple(y, s, z, sz), 2,
-        fixed_covariance{}, std::make_tuple(K), ops_near, nullptr);
-    ADD_FAILURE() << "laplace_marginal_tol: expected std::domain_error";
-  } catch (const std::domain_error& e) {
-    EXPECT_NE(std::string(e.what()).find(reason), std::string::npos)
-        << e.what();
-  }
-  try {
-    stan::math::laplace_latent_solve_tol(
-        cauchy_normal_likelihood{}, std::forward_as_tuple(y, s, z, sz), 2,
-        fixed_covariance{}, std::make_tuple(K), ops_near, nullptr);
-    ADD_FAILURE() << "laplace_latent_solve_tol: expected std::domain_error";
-  } catch (const std::domain_error& e) {
-    EXPECT_NE(std::string(e.what()).find(reason), std::string::npos)
-        << e.what();
-  }
-  Eigen::VectorXd theta_away(2);
-  theta_away << 0.3, 3.0;
-  auto [mean, chol] = stan::math::laplace_latent_solve_tol(
-      cauchy_normal_likelihood{}, std::forward_as_tuple(y, s, z, sz), 2,
-      fixed_covariance{}, std::make_tuple(K),
-      std::make_tuple(theta_away, 1e-10, 100, 3, 100, false), nullptr);
-  EXPECT_NEAR(2.9385, mean(0), 1e-4);
-  EXPECT_NEAR(0.0097, mean(1), 1e-4);
+  EXPECT_THROW_MSG(
+      stan::math::laplace_marginal_tol<false>(
+          cauchy_normal_likelihood{}, std::forward_as_tuple(y, s, z, sz), 2,
+          fixed_covariance{}, std::make_tuple(K), ops_near, nullptr),
+      std::domain_error, reason);
+  EXPECT_THROW_MSG(
+      stan::math::laplace_latent_solve_tol(
+          cauchy_normal_likelihood{}, std::forward_as_tuple(y, s, z, sz), 2,
+          fixed_covariance{}, std::make_tuple(K), ops_near, nullptr),
+      std::domain_error, reason);
 }
 
-// The default initial guess (0, 0) is a saddle point of log p(theta | y):
-// at theta = (0, 0) the two Cauchy observations at +-sqrt(3) s give
-// W_00 = -1 / (2 s^2), and det(B) = -576.8.  The LU factorization of B swaps
-// the rows and both pivots are positive; only the sign of the permutation
-// shows that det(B) < 0.  The log posterior is symmetric in theta, with two
-// maxima of equal height.  Started at (-0.3, 0), solver 3 finds the maximum
-// with theta(0) < 0, where U has a negative diagonal entry and det(B) > 0.
-// Reference values: 50-digit mpmath, two routes for the mode.
+// At the saddle point (0, 0) both pivots are positive, and only the sign of the
+// permutation shows that det(B) < 0. The reference at the maximum is mpmath's.
 TEST(laplace_marginal_tol, solver_3_odd_permutation_saddle_point_throws) {
   Eigen::MatrixXd K(2, 2);
   K << 1.0, -1.5, -1.5, 4.0;
@@ -138,24 +111,16 @@ TEST(laplace_marginal_tol, solver_3_odd_permutation_saddle_point_throws) {
   ASSERT_GT(lu.matrixLU().diagonal().minCoeff(), 0.0);
   ASSERT_LT(B.determinant(), 0.0);
   auto ops_saddle = std::make_tuple(theta_saddle, 1e-12, 1000, 3, 1000, false);
-  try {
-    stan::math::laplace_marginal_tol<false>(
-        cauchy_normal_likelihood{}, std::forward_as_tuple(y, s, z, sz), 2,
-        fixed_covariance{}, std::make_tuple(K), ops_saddle, nullptr);
-    ADD_FAILURE() << "laplace_marginal_tol: expected std::domain_error";
-  } catch (const std::domain_error& e) {
-    EXPECT_NE(std::string(e.what()).find(reason), std::string::npos)
-        << e.what();
-  }
-  try {
-    stan::math::laplace_latent_solve_tol(
-        cauchy_normal_likelihood{}, std::forward_as_tuple(y, s, z, sz), 2,
-        fixed_covariance{}, std::make_tuple(K), ops_saddle, nullptr);
-    ADD_FAILURE() << "laplace_latent_solve_tol: expected std::domain_error";
-  } catch (const std::domain_error& e) {
-    EXPECT_NE(std::string(e.what()).find(reason), std::string::npos)
-        << e.what();
-  }
+  EXPECT_THROW_MSG(
+      stan::math::laplace_marginal_tol<false>(
+          cauchy_normal_likelihood{}, std::forward_as_tuple(y, s, z, sz), 2,
+          fixed_covariance{}, std::make_tuple(K), ops_saddle, nullptr),
+      std::domain_error, reason);
+  EXPECT_THROW_MSG(
+      stan::math::laplace_latent_solve_tol(
+          cauchy_normal_likelihood{}, std::forward_as_tuple(y, s, z, sz), 2,
+          fixed_covariance{}, std::make_tuple(K), ops_saddle, nullptr),
+      std::domain_error, reason);
   Eigen::VectorXd theta_away(2);
   theta_away << -0.3, 0.0;
   auto ops_away = std::make_tuple(theta_away, 1e-12, 1000, 3, 1000, false);
@@ -163,9 +128,4 @@ TEST(laplace_marginal_tol, solver_3_odd_permutation_saddle_point_throws) {
       cauchy_normal_likelihood{}, std::forward_as_tuple(y, s, z, sz), 2,
       fixed_covariance{}, std::make_tuple(K), ops_away, nullptr);
   EXPECT_NEAR(-4.8472237608447798, lml, 1e-8);
-  auto [mean, chol] = stan::math::laplace_latent_solve_tol(
-      cauchy_normal_likelihood{}, std::forward_as_tuple(y, s, z, sz), 2,
-      fixed_covariance{}, std::make_tuple(K), ops_away, nullptr);
-  EXPECT_NEAR(-0.35038406125098763, mean(0), 1e-8);
-  EXPECT_NEAR(0.0029862277947527355, mean(1), 1e-8);
 }

@@ -899,17 +899,13 @@ struct LUSolver {
   /**
    * @brief Compute log determinant from LU factorization.
    *
-   * @note This uses the diagonal of the combined LU matrix produced by Eigen
-   * (equivalently the diagonal of U). B = I + Sigma * W is not symmetric, so
-   * with partial pivoting the diagonal of U can have negative entries also
-   * when `det(B) > 0`. The sign of `det(B)` is the sign of the permutation
+   * @note B is not symmetric, so the diagonal of U can have negative entries
+   * also when `det(B) > 0`. The sign of `det(B)` is the sign of the permutation
    * times the signs of the diagonal entries of U.
    *
    * @return log(det(B)) = sum(log(abs(diag(U))))
-   * @throws std::domain_error if `det(B)` is not positive. Then
-   * `Sigma^-1 + W` is not positive definite at the final iterate (for example
-   * at a saddle point), or `B` is numerically singular and rounding gives a
-   * zero pivot or the wrong sign; the Laplace approximation is not defined.
+   * @throws std::domain_error if `det(B)` is not positive: the final iterate is
+   * not a maximum, or `B` is numerically singular.
    */
   double compute_log_determinant() const {
     const auto& u_diag = lu.matrixLU().diagonal();
