@@ -670,7 +670,7 @@ inline auto wiener5_grad_sv(const T_y& y, const T_a& a, const T_v& v,
 }
 
 /**
- * Utility function for replacing a value with a specified error value
+ * Utility function for replacing a value with a smaller error value
  *
  * @tparam NestedIndex index of error position in tuple
  * @tparam Scalar1 type of argument to be replaced
@@ -678,14 +678,19 @@ inline auto wiener5_grad_sv(const T_y& y, const T_a& a, const T_v& v,
  *
  * @param arg argument to be replaced
  * @param err argument to replace
+ * @return whether err is smaller than arg, so that arg was replaced
  */
 template <size_t NestedIndex, typename Scalar1, typename Scalar2>
-inline void assign_err(Scalar1& arg, Scalar2 err) {
-  arg = err;
+inline bool assign_err(Scalar1& arg, Scalar2 err) {
+  const bool is_smaller = err < arg;
+  if (is_smaller) {
+    arg = err;
+  }
+  return is_smaller;
 }
 
 /**
- * Utility function for replacing a value with a specified error value,
+ * Utility function for replacing a value with a smaller error value,
  * overload for use when the value is stored within a tuple.
  *
  * @tparam NestedIndex index of element in tuple to be replaced
@@ -694,10 +699,11 @@ inline void assign_err(Scalar1& arg, Scalar2 err) {
  *
  * @param args_tuple argument tuple to be replaced
  * @param err argument to replace
+ * @return whether err is smaller than the element, so that it was replaced
  */
 template <size_t NestedIndex, typename Scalar, typename... TArgs>
-inline void assign_err(std::tuple<TArgs...>& args_tuple, Scalar err) {
-  std::get<NestedIndex>(args_tuple) = err;
+inline bool assign_err(std::tuple<TArgs...>& args_tuple, Scalar err) {
+  return assign_err<0>(std::get<NestedIndex>(args_tuple), err);
 }
 
 /**
@@ -730,8 +736,9 @@ inline auto estimate_with_err_check(F&& functor, T_err&& log_err,
     auto err_args_tuple = std::make_tuple(args_tuple...);
     const auto new_error = GradW7 ? log_err + log_fabs_result + LOG_TWO
                                   : log_err + log_fabs_result;
-    if constexpr (NestedIndex != -1) {
-      assign_err<NestedIndex>(std::get<ErrIndex>(err_args_tuple), new_error);
+    if (!assign_err<NestedIndex>(std::get<ErrIndex>(err_args_tuple),
+                                 new_error)) {
+      return result;
     }
     result
         = math::apply([](auto&& func, auto&&... args) { return func(args...); },
