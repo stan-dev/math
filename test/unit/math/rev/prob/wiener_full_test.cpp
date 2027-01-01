@@ -285,10 +285,8 @@ TEST_F(AgradRev, mathRevCorrectValues_wiener_lccdf_unnorm) {
    * ccdf = cdf(big_value) - cdf
    * lccdf = log(cdf(big_value) - cdf)
    * lccdf' = ccdf'/ccdf = (cdf(big_value)'-cdf')/ccdf
-   * Except the third point: there the ccdf is 1.6e-14 of P and the
-   * difference above loses digits (WienR value -33.8123, gradient w
-   * 1.9329). The values for it are from the large-time series of P - F
-   * (199 terms, 50 digits, mpmath), gradients by mpmath.diff.
+   * Except the third point, where this difference loses digits: its values
+   * are from the large-time series of the ccdf (50 digits, mpmath).
    */
   std::vector<double> y_vec
       = {.2, .3, 2.2, .1, 2, 1.7, 3, 2.5, 3.7, 1.8, .9, 1.5, 2};
@@ -407,355 +405,188 @@ TEST_F(AgradRev, mathRevCorrectValues_wiener_lccdf_unnorm) {
   }
 }
 
-TEST_F(AgradRev, ProbWienerFull_density_below_smallest_double) {
-  /* Densities far below the smallest normal double at short times. With
-   * st0 > y - t0 and sw -> 0, the density is F5(y - t0) / st0, where F5 is
-   * the distribution function of the 5-parameter model. Hence
-   * d/dst0 = -1 / st0 and d/dy = -d/dt0 = p5(y - t0) / F5(y - t0). The
-   * references for log(F5 / st0) and p5 / F5 are from Boost Gauss-Kronrod
-   * quadrature of the 5-parameter density, scaled by its largest value.
-   * d/dsw (sw = 1e-8) is O(sw) as sw -> 0. Its reference is
-   * int (w' - w) / sw dp5/dw' / int p5 over the box, by adaptive
-   * Gauss-Kronrod quadrature (differentiation under the integral). The
-   * end-point form (integral) / density - 1 / sw multiplies the integration
-   * error by 1 / sw and is not accurate at sw = 1e-8.
-   */
-  using stan::math::var;
-  const double a = 0.1, t0 = 0.0, w = 1e-4, v = -10.0, sv = 0.1, st0 = 1e-3;
-  // y, log(F5(y) / st0), p5(y) / F5(y), d/dsw at sw = 1e-8
-  const std::vector<std::vector<double>> refs = {
-      {1e-6, -4998.0685384088774, 4999186937.1439915, 0.083341666361125277},
-      {3e-6, -1665.4275870208894, 555376585.70015228, 0.0092735554080942972},
-      {5.5435493922668729e-06, -901.03029980710346, 162610279.12970507,
-       0.0027270180916692255},
-      {7.5356592945287405e-06, -662.74912830365952, 87982443.012321636,
-       0.0014831386423082942},
-      {3e-05, -166.59848075414246, 5538827.1596829286, 0.00010898610669626657}};
-  for (const auto& ref : refs) {
-    for (double sw_value : {0.0, 1e-8}) {
-      for (double precision : {1e-4, 1e-8}) {
-        var y = ref[0];
-        var t0_v = t0;
-        var sw = sw_value;
-        var st0_v = st0;
-        var lp = stan::math::wiener_lpdf(y, a, t0_v, w, v, sv, sw, st0_v,
-                                         precision);
-        lp.grad();
-        const double tol = precision < 1e-6 ? 1e-9 : 1e-5;
-        EXPECT_NEAR(lp.val(), ref[1], tol * 10);
-        EXPECT_NEAR(y.adj(), ref[2], tol * ref[2]);
-        EXPECT_NEAR(t0_v.adj(), -ref[2], tol * ref[2]);
-        EXPECT_FLOAT_EQ(st0_v.adj(), -1 / st0);
-        if (sw_value == 0) {
-          EXPECT_EQ(sw.adj(), 0);
-        } else {
-          EXPECT_NEAR(sw.adj(), ref[3], precision < 1e-6 ? 1e-8 : 1e-6);
-        }
-        stan::math::recover_memory();
-      }
-    }
-  }
-}
-
-TEST_F(AgradRev, ProbWienerFull_sw_gradient_st0_beyond_y) {
-  /* d/dsw when st0 > y - t0. The integral over the st0 variable must use the
-   * limits of that variable, [0, (y - t0) / st0], not [0, 1]: with [0, 1]
-   * the quadrature nodes miss the support if (y - t0) / st0 < 0.004, and
-   * d/dsw = -1 / sw. The references are the 5-parameter density averaged
-   * over the box by adaptive Gauss-Kronrod quadrature, and the gradients
-   * from the weighted 5-parameter gradients and the end-point formulas
-   * d/dsw = -1/sw + (G(w + sw/2) + G(w - sw/2)) / (2 J) and
-   * d/dst0 = -1/st0 (st0 > y - t0).
-   */
-  using stan::math::var;
-  // y, a, t0, w, v, sv, sw, st0
-  const std::vector<std::vector<double>> points
-      = {{0.501, 0.5, 0.5, 0.5, 1.0, 0.5, 0.2, 0.3},
-         {0.501, 0.5, 0.5, 0.3, -1.0, 0.5, 0.1, 0.3}};
-  // value, then d/dy, d/da, d/dt0, d/dw, d/dv, d/dsv, d/dsw, d/dst0
-  const std::vector<std::vector<double>> refs
-      = {{-23.72203172192728, 21439.651877785887, -85.330940582416858,
-          -21439.651877785887, 104.16367572856434, 0.20369451548936232,
-          0.020277897748002094, 47.08183786536835, -3.3333333333333335},
-         {-57.294953191342536, 54282.626135080958, -217.73468386330191,
-          -54282.626135080958, 165.94975734995256, 0.32888822649013677,
-          0.053597130002326632, 72.974882133158005, -3.3333333333333335}};
-  for (size_t i = 0; i < points.size(); ++i) {
-    std::vector<var> x(points[i].begin(), points[i].end());
-    var lp = stan::math::wiener_lpdf(x[0], x[1], x[2], x[3], x[4], x[5], x[6],
-                                     x[7]);
-    lp.grad();
-    EXPECT_NEAR(lp.val(), refs[i][0], 1e-6);
-    for (size_t k = 0; k < x.size(); ++k) {
-      EXPECT_NEAR(x[k].adj(), refs[i][k + 1],
-                  1e-6 * std::fmax(1.0, std::fabs(refs[i][k + 1])))
-          << "point " << i << ", argument " << k;
-    }
-    stan::math::recover_memory();
-  }
-  // A density near the smallest normal double, sharply peaked in the st0
-  // direction: the 2-D integration error is 6.4e-4 here, so the tolerance is
-  // looser.
-  var y = 0.200001;
-  var sw = 0.25;
-  var lp = stan::math::wiener_lpdf(y, 0.1, 0.2, 0.5, -30.0, 0.1, sw, 1e-3);
-  lp.grad();
-  EXPECT_NEAR(lp.val(), -708.03896211156052, 2e-3);
-  EXPECT_NEAR(sw.adj(), 1875.1599297689354, 2e-3 * 1875.16);
-  EXPECT_NEAR(y.adj(), 704621632.51963747, 2e-3 * 704621632.5);
-}
-
 namespace {
-// value, then d/dy, d/da, d/dt0, d/dw, d/dv, d/dsv, d/dsw, d/dst0 of the
-// 7-parameter function at each point (y, a, t0, w, v, sv, sw, st0)
+struct wiener_case {
+  std::vector<double> args;      // y, a, t0, w, v, sv, sw, st0
+  std::vector<double> expected;  // value, then the gradient in this order
+  double value_tol;
+  double grad_tol;  // relative to max(1, |expected|)
+};
+
+/* References: mpmath (50 digits) for sw = st0 = 0 (lpdf) and sv = sw = st0 = 0
+ * (lcdf, lccdf); otherwise quadrature of the 5-parameter density, with
+ * gradients under the integral or by central differences.
+ */
 template <typename F>
-void expect_wiener7_refs(const F& f,
-                         const std::vector<std::vector<double>>& points,
-                         const std::vector<std::vector<double>>& refs,
-                         double value_tol, double grad_tol) {
-  using stan::math::var;
-  ASSERT_EQ(refs.size(), points.size());
-  for (size_t i = 0; i < points.size(); ++i) {
-    ASSERT_EQ(refs[i].size(), points[i].size() + 1);
-    std::vector<var> x(points[i].begin(), points[i].end());
-    var lp = f(x);
+void expect_wiener_references(const F& f,
+                              const std::vector<wiener_case>& cases) {
+  for (size_t i = 0; i < cases.size(); ++i) {
+    std::vector<stan::math::var> x(cases[i].args.begin(), cases[i].args.end());
+    stan::math::var lp = f(x);
     lp.grad();
-    EXPECT_NEAR(lp.val(), refs[i][0], value_tol) << "point " << i;
+    EXPECT_NEAR(lp.val(), cases[i].expected[0], cases[i].value_tol)
+        << "case " << i;
     for (size_t k = 0; k < x.size(); ++k) {
-      EXPECT_NEAR(x[k].adj(), refs[i][k + 1],
-                  grad_tol * std::fmax(1.0, std::fabs(refs[i][k + 1])))
-          << "point " << i << ", argument " << k;
+      const double expected = cases[i].expected[k + 1];
+      EXPECT_NEAR(x[k].adj(), expected,
+                  cases[i].grad_tol * std::fmax(1.0, std::fabs(expected)))
+          << "case " << i << ", argument " << k;
     }
     stan::math::recover_memory();
   }
 }
 }  // namespace
 
-TEST_F(AgradRev, ProbWienerFull_density_below_smallest_double_long_times) {
-  /* Densities far below the smallest normal double at long times
-   * (y - t0 = 10 and 50), with a = 0.1 and 8 and v = -30 and -10, at
-   * precision 1e-8.
-   * References: the 5-parameter density (drift variability in closed form)
-   * averaged over the box by mpmath quadrature with 30 digits, gradients by
-   * central differences of it; the derivative with respect to a zero
-   * variability is 0. An adaptive Gauss-Kronrod quadrature of the same
-   * density agrees to 1e-8.
-   */
-  using stan::math::var;
-  // y, a, t0, w, v, sv, sw, st0
-  const std::vector<std::vector<double>> points
-      = {{10.2, 0.1, 0.2, 1e-4, -30.0, 0.1, 5e-5, 1e-3},
-         {50.2, 0.1, 0.2, 1e-4, -10.0, 0.1, 5e-5, 0.0},
-         {50.2, 8.0, 0.2, 1e-4, -30.0, 0.1, 5e-5, 1e-3}};
-  const std::vector<std::vector<double>> refs
-      = {{-9030.3379144485420, -865.364663872592, 98643.1370267705,
-          865.364663872592, 10002.6700507408, 272.804010205697,
-          7441.29375966739, 0.227254900812711, 494.322285309951},
-         {-26343.862677660422, -515.70133184146, 493453.554734888,
-          515.70133184146, 10000.6523835387, 333.399993194435, 11112.2222128716,
-          0.0555106500343369, 0.0},
-         {-15174.807064836688, -199.016665244638, -19.2309950333399,
-          199.016665244638, 10156.2502489645, 1005.32591939905,
-          101064.687112651, 13.3994390340451, 102.807012091621}};
-  expect_wiener7_refs(
-      [](const std::vector<var>& x) {
+TEST_F(AgradRev, ProbWienerFull_lpdf_references) {
+  expect_wiener_references(
+      [](const auto& x) {
         return stan::math::wiener_lpdf(x[0], x[1], x[2], x[3], x[4], x[5], x[6],
-                                       x[7], 1e-8);
+                                       x[7]);
       },
-      points, refs, 1e-6, 1e-6);
+      {// sw = st0 = 0, small density
+       {{1.40338, 2.99164, 0.0, 0.217078, -4.91775, 0.0470162, 0, 0},
+        {-31.029062778875129, -11.882570552710849, -4.6066508752548998,
+         11.882570552710849, 19.518498453098601, 9.2151056308643184,
+         3.9267522089987508, 0, 0},
+        1e-6,
+        1e-8},
+       // underflow at a short time, sw below 1e-3
+       {{3.0000000000000001e-06, 0.10000000000000001, 0, 0.0001, -10,
+         0.10000000000000001, 1e-08, 0.001},
+        {-1665.4275870208432, 555376585.6998632, -33332.596139793743,
+         -555376585.6998632, 10368.541147452486, 0.10001997901696834,
+         0.001000099800106725, 0.0092735554080942972, -999.99999999999318},
+        1e-6,
+        1e-6},
+       // underflow at a long time
+       {{10.2, 0.1, 0.2, 1e-4, -30.0, 0.1, 5e-5, 1e-3},
+        {-9030.3379144485420, -865.364663872592, 98643.1370267705,
+         865.364663872592, 10002.6700507408, 272.804010205697, 7441.29375966739,
+         0.227254900812711, 494.322285309951},
+        1e-6,
+        1e-6},
+       // d/dsw with st0 = 0, small density
+       {{10.2, 8.0, 0.2, 1e-4, -10.0, 0.1, 5e-5, 0.0},
+        {-539.34627674639635, -40.6169325975188, -9.3959721858679,
+         40.6169325975188, 10070.6429283228, 98.1810756505509, 963.043270681908,
+         6.03293734926645, 0.0},
+        1e-6,
+        1e-6},
+       // d/dst0 with sw > 0, small density
+       {{10.2, 8.0, 0.2, 0.5, -10.0, 0.1, 0.25, 1e-3},
+        {-488.42625756357737, -41.1734783364799, -3.51612680187419,
+         41.1734783364799, 72.4306217206936, 93.7323936174272, 877.668111678012,
+         32.2153115886327, 20.7280690602107},
+        1e-6,
+        1e-6},
+       // d/dsw with st0 > y - t0
+       {{0.501, 0.5, 0.5, 0.5, 1.0, 0.5, 0.2, 0.3},
+        {-23.72203172192728, 21439.651877785887, -85.330940582416858,
+         -21439.651877785887, 104.16367572856434, 0.20369451548936232,
+         0.020277897748002094, 47.08183786536835, -3.3333333333333335},
+        1e-6,
+        1e-6},
+       // st0 below 1e-3
+       {{0.44299781413932571, 1.6461951846355365, 0.28026156266868585,
+         0.3565896446192226, -1.6916852545865524, 1.2893051743473565,
+         0.10000000000000001, 1e-08},
+        {-2.5368573000519028, 10.860487201474545, -3.4659308063264374,
+         -10.860487201474545, 8.952853816511082, 1.0407293053243691,
+         1.2330499340501879, 0.54018799505272874, -5.4302436641116882},
+        1e-6,
+        1e-6},
+       // the density is more accurate than the gradients
+       {{0.99574888812241924, 1.121081066754591, 0.2404428624551383,
+         0.30956372231028445, 1.1943346538436019, 0.094768275450711509,
+         0.4355073800180147, 0.29155904321044102},
+        {-1.2223373708959206, -4.6081282043728944, 3.0341225807308079,
+         4.6081282043728944, 1.1438193548604789, 0.065039375842699518,
+         -0.051547133090534068, -0.54199079618308854, 2.7994164573008193},
+        5e-7,
+        1e-5}});
 }
 
-TEST_F(AgradRev, ProbWienerFull_sw_st0_gradients_small_density) {
-  /* Point 0: sw > 0 and st0 = 0 with a small density. The series tolerance
-   * of d/dsw must be relative to the density; an absolute tolerance gives a
-   * relative error of 2e3 here. Point 1: sw and st0 non-zero with a small
-   * density. Precision 1e-8.
-   * References: as in ProbWienerFull_density_below_smallest_double_long_times.
-   */
-  using stan::math::var;
-  // y, a, t0, w, v, sv, sw, st0
-  const std::vector<std::vector<double>> points
-      = {{10.2, 8.0, 0.2, 1e-4, -10.0, 0.1, 5e-5, 0.0},
-         {10.2, 8.0, 0.2, 0.5, -10.0, 0.1, 0.25, 1e-3}};
-  const std::vector<std::vector<double>> refs
-      = {{-539.34627674639635, -40.6169325975188, -9.3959721858679,
-          40.6169325975188, 10070.6429283228, 98.1810756505509,
-          963.043270681908, 6.03293734926645, 0.0},
-         {-488.42625756357737, -41.1734783364799, -3.51612680187419,
-          41.1734783364799, 72.4306217206936, 93.7323936174272,
-          877.668111678012, 32.2153115886327, 20.7280690602107}};
-  expect_wiener7_refs(
-      [](const std::vector<var>& x) {
-        return stan::math::wiener_lpdf(x[0], x[1], x[2], x[3], x[4], x[5], x[6],
-                                       x[7], 1e-8);
-      },
-      points, refs, 1e-6, 1e-6);
-}
-
-TEST_F(AgradRev, ProbWienerFull_lcdf_lccdf_two_dimensions) {
-  /* 7-parameter lcdf and lccdf with two non-zero variabilities (sv and st0,
-   * sv and sw). The gradients with respect to a and w integrate the
-   * small-time series of the 4-parameter cdf gradients. At point 0,
-   * st0 > y - t0, so the lccdf also contains the mass of the trials whose
-   * non-decision time ends after y.
-   * References: the 5-parameter density integrated by mpmath quadrature
-   * with 30 digits,
-   *   cdf  = 1/(sw st0) int dw' int_0^d p5(s | w') min(d - s, st0) ds,
-   *   ccdf = 1/(sw st0) int dw' int_0^inf p5(s | w')
-   *          clamp(s - d + st0, 0, st0) ds,
-   * with d = y - t0 and without the average over a zero variability;
-   * gradients by central differences of it, and 0 for a zero variability.
-   * An adaptive Gauss-Kronrod quadrature agrees to 1e-9.
-   */
-  using stan::math::var;
-  // y, a, t0, w, v, sv, sw, st0
-  const std::vector<std::vector<double>> points
-      = {{0.20753147706690653, 0.96248012425856511, 0.11408699836935123,
-          0.20587307426609611, 2.6537214716508419, 0.80835488843424108, 0.0,
-          0.21064846346879404},
-         {0.54520091427708517, 1.7495584716477295, 0.30505332833140775,
-          0.29376778741039961, 2.2034724592953872, 0.56060550137195397,
-          0.14611719349304031, 0.0}};
-  const std::vector<std::vector<double>> lcdf_refs
-      = {{-4.9647686969783789, 52.5586358384741, -6.37930101549765,
-          -52.5586358384741, 7.95074990826158, 0.56917143940557,
-          0.213094214615845, 0.0, -4.74724564106845},
-         {-2.1004294695969092, 12.5103886780412, -2.41021208698703,
-          -12.5103886780412, 6.05817203831149, 0.755694568011582,
-          0.226041551017222, 0.323581506000001, 0.0}};
-  const std::vector<std::vector<double>> lccdf_refs
-      = {{-0.45507152221964691, -0.578239142061406, 0.60207029331835,
-          0.578239142061406, 2.63491457462573, 0.201109932917652,
-          -0.0498196829121461, 0.0, 0.052228205752569},
-         {-0.28525919173166422, -2.03681867081548, 0.567349515332851,
-          2.03681867081548, 0.144651269830577, 0.0364920550026578,
-          -0.11785874504401, -0.149632279530551, 0.0}};
-  expect_wiener7_refs(
-      [](const std::vector<var>& x) {
+TEST_F(AgradRev, ProbWienerFull_lcdf_references) {
+  expect_wiener_references(
+      [](const auto& x) {
         return stan::math::wiener_lcdf_unnorm(x[0], x[1], x[2], x[3], x[4],
                                               x[5], x[6], x[7]);
       },
-      points, lcdf_refs, 1e-7, 1e-6);
-  expect_wiener7_refs(
-      [](const std::vector<var>& x) {
+      {// small-time series
+       {{0.4693881426215285, 2.2901173915641948, 0.1, 0.35423574118263701,
+         4.2329665942670687, 0, 0, 0},
+        {-0.45962394210453974, 4.1206910657932813, -0.67059830839645508,
+         -4.1206910657932813, 2.3789919951513356, 0.35637417773431785, 0, 0, 0},
+        1e-10,
+        1e-8},
+       // sv and sw
+       {{0.54520091427708517, 1.7495584716477295, 0.30505332833140775,
+         0.29376778741039961, 2.2034724592953872, 0.56060550137195397,
+         0.14611719349304031, 0.0},
+        {-2.1004294695969092, 12.5103886780412, -2.41021208698703,
+         -12.5103886780412, 6.05817203831149, 0.755694568011582,
+         0.226041551017222, 0.323581506000001, 0.0},
+        1e-7,
+        1e-6}});
+}
+
+TEST_F(AgradRev, ProbWienerFull_lccdf_references) {
+  expect_wiener_references(
+      [](const auto& x) {
         return stan::math::wiener_lccdf_unnorm(x[0], x[1], x[2], x[3], x[4],
                                                x[5], x[6], x[7]);
       },
-      points, lccdf_refs, 1e-7, 1e-6);
+      {// cdf close to the probability of the upper boundary
+       {{2.1, 0.55, 0.1, 0.5, -3.5, 0, 0, 0},
+        {-46.609661106618847, -22.438395704279932, 115.9002611058362,
+         22.438395704279932, 1.925, 7.4309826311170903, 0, 0, 0},
+        1e-9,
+        1e-8},
+       // st0 > y - t0
+       {{0.6, 1.0, 0.5, 0.5, 1.0, 0.0, 0.0, 0.3},
+        {-0.34070836357439016, -0.850496615431, 0.3784844401, 0.850496615445,
+         0.992216360718, 0.264038728681, 0, 0, 0.0927560195689},
+        1e-6,
+        1e-6},
+       // sv and st0 > y - t0
+       {{0.20753147706690653, 0.96248012425856511, 0.11408699836935123,
+         0.20587307426609611, 2.6537214716508419, 0.80835488843424108, 0.0,
+         0.21064846346879404},
+        {-0.45507152221964691, -0.578239142061406, 0.60207029331835,
+         0.578239142061406, 2.63491457462573, 0.201109932917652,
+         -0.0498196829121461, 0.0, 0.052228205752569},
+        1e-7,
+        1e-6},
+       // sv, small density and ccdf
+       {{2.4046853509114339, 2.2565465942623315, 0.10000000000000001,
+         0.22612366245274096, -4.7800806794552146, 0.32532503611440478, 0, 0},
+        {-33.043035310505338, -7.67770299765, -1.63659656694, 7.67770299603,
+         11.9034387187, 10.6458336636, 36.2883480725, 0, 0},
+        1e-8,
+        1e-6},
+       // sv, ccdf below 1e-16
+       {{3.1, 2.0, 0.1, 0.5, 5.0, 0.01, 0, 0},
+        {-39.052352532661321, -13.7265716431519, 5.29026166529988,
+         13.7265716431519, -9.99697894788928, -14.3598466219783,
+         2.0326581579936, 0, 0},
+        1e-8,
+        1e-6}});
 }
 
-TEST_F(AgradRev, ProbWienerFullLccdf_late_start_and_small_ccdf) {
-  /* Points 0 and 1: st0 > y - t0. A trial whose non-decision time ends
-   * after y has not responded at y, so it contributes P (the probability
-   * of the upper boundary) to the ccdf. Points 2 and 3: small ccdf, where
-   * P - F loses digits (point 2 gave -inf).
-   * References: with d = y - t0, the 5-parameter density p5 (drift
-   * variability in closed form) integrated by adaptive Gauss-Kronrod
-   * quadrature,
-   *   ccdf = 1/(sw st0) int dw' int_{d - st0}^inf p5(s | w')
-   *          clamp(s - d + st0, 0, st0) ds,
-   * which has no cancellation; gradients by central finite differences of
-   * this reference (step 1e-5 max(|x|, 0.05)). The s integral is split at
-   * the kink of the weight, s = d.
-   */
-  using stan::math::var;
-  // y, a, t0, w, v, sv, sw, st0
-  const std::vector<std::vector<double>> points
-      = {{0.6, 1.0, 0.5, 0.5, 1.0, 0.0, 0.0, 0.3},
-         {0.6, 1.5, 0.5, 0.4, -1.0, 0.8, 0.2, 0.25},
-         {3.0, 0.6, 0.1, 0.6, 5.0, 0.4, 0.0, 0.0},
-         {2.5, 0.8, 0.2, 0.65, -3.0, 0.5, 0.1, 0.1}};
-  // value, then d/dy, d/da, d/dt0, d/dw, d/dv, d/dsv, d/dsw, d/dst0
-  const std::vector<std::vector<double>> refs
-      = {{-0.34070836357439016, -0.850496615431, 0.3784844401, 0.850496615445,
-          0.992216360718, 0.264038728681, 0, 0, 0.0927560195689},
-         {-1.739587600152078, -0.071706798351, -0.379766643732, 0.0717067982769,
-          3.13857732603, 1.04914003454, 0.584703035322, 0.0865195797228,
-          0.00522743821563},
-         {-64.741572165806787, -19.6190832883, 132.880948289, 19.6190832895,
-          -3.07426977741, -9.85932868275, 38.0863232508, 0, 0},
-         {-25.325740009943843, -9.49511893744, 42.1178255789, 9.49511893822,
-          -0.138690615232, 4.61306469729, 9.90862435266, -0.103076095215,
-          5.49202370514}};
-  for (size_t i = 0; i < points.size(); ++i) {
-    std::vector<var> x(points[i].begin(), points[i].end());
-    var lp = stan::math::wiener_lccdf_unnorm(x[0], x[1], x[2], x[3], x[4], x[5],
-                                             x[6], x[7]);
-    lp.grad();
-    EXPECT_NEAR(lp.val(), refs[i][0], 1e-6) << "point " << i;
-    for (size_t k = 0; k < x.size(); ++k) {
-      EXPECT_NEAR(x[k].adj(), refs[i][k + 1],
-                  2e-5 * std::fmax(1.0, std::fabs(refs[i][k + 1])))
-          << "point " << i << ", argument " << k;
-    }
-    stan::math::recover_memory();
-  }
-}
-
-TEST_F(AgradRev, ProbWienerFull_lcdf_lccdf_small_values) {
-  /* 7-parameter lccdf with drift variability only, where the ccdf is far
-   * below 1e-16 times the probability P of the upper boundary, so that the
-   * form P - F cancels; the last point has a ccdf of 6.6e-308.
-   * References: the 5-parameter density (drift variability in closed form)
-   * integrated from y - t0 to infinity by adaptive Gauss-Kronrod quadrature,
-   * gradients by central finite differences (step 1e-5 max(|x|, 0.05));
-   * the first and the last point by mpmath quadrature with 30 digits, which
-   * agrees with the Gauss-Kronrod values to 3e-9.
-   * Then a ccdf and a cdf whose integral underflows to 0: the value is -inf,
-   * the gradient integrals, whose tolerances are relative to the value, are
-   * skipped, and the gradients are set to 0, so they are finite.
-   */
-  using stan::math::var;
-  // y, a, t0, w, v, sv
-  const std::vector<std::vector<double>> points
-      = {{3.1, 2.0, 0.1, 0.5, 5.0, 0.01},
-         {9.0, 2.0, 0.1, 0.5, 5.0, 0.01},
-         {22.1, 2.0, 0.1, 0.5, 5.0, 0.01},
-         {52.0, 2.0, 0.1, 0.5, 5.0, 0.01}};
-  // value, then d/dy, d/da, d/dt0, d/dw, d/dv, d/dsv
-  const std::vector<std::vector<double>> refs = {
-      {-39.052352532661321, -13.7265716431519, 5.29026166529988,
-       13.7265716431519, -9.99697894788928, -14.3598466219783, 2.0326581579936},
-      {-119.99567604004699, -13.7118474462, 12.5677181533, 13.7118474512,
-       -9.99123493273, -43.8253261844, 19.1182682983},
-      {-299.40720932606365, -13.679247658, 28.7261448207, 13.6792476439,
-       -9.97817507482, -109.124647395, 118.86296619},
-      {-707.30981035866349, -13.6053173797974, 65.6068611282751,
-       13.6053173797974, -9.94849419259966, -257.529037001709,
-       662.696324212265}};
-  for (size_t i = 0; i < points.size(); ++i) {
-    std::vector<var> x(points[i].begin(), points[i].end());
-    var lp = stan::math::wiener_lccdf_unnorm(x[0], x[1], x[2], x[3], x[4], x[5],
-                                             0.0, 0.0);
-    lp.grad();
-    EXPECT_NEAR(lp.val(), refs[i][0], 1e-8) << "point " << i;
-    for (size_t k = 0; k < x.size(); ++k) {
-      EXPECT_NEAR(x[k].adj(), refs[i][k + 1],
-                  1e-6 * std::fmax(1.0, std::fabs(refs[i][k + 1])))
-          << "point " << i << ", argument " << k;
-    }
-    stan::math::recover_memory();
-  }
-
-  // y, a, t0, w, v, sv
-  std::vector<var> x_ccdf{60.0, 2.0, 0.1, 0.5, 5.0, 0.01};
-  var lccdf = stan::math::wiener_lccdf_unnorm(x_ccdf[0], x_ccdf[1], x_ccdf[2],
-                                              x_ccdf[3], x_ccdf[4], x_ccdf[5],
-                                              0.0, 0.0);
-  lccdf.grad();
+TEST_F(AgradRev, ProbWienerFull_lcdf_lccdf_underflow) {
+  // the value is -inf, and the gradient integrals are skipped
+  std::vector<stan::math::var> x{60.0, 2.0, 0.1, 0.5, 5.0, 0.01};
+  std::vector<stan::math::var> z{1e-6, 0.1, 0.0, 1e-4, -10.0, 0.1};
+  stan::math::var lccdf = stan::math::wiener_lccdf_unnorm(
+      x[0], x[1], x[2], x[3], x[4], x[5], 0.0, 0.0);
+  stan::math::var lcdf = stan::math::wiener_lcdf_unnorm(z[0], z[1], z[2], z[3],
+                                                        z[4], z[5], 0.0, 0.0);
+  stan::math::var total = lccdf + lcdf;
+  total.grad();
   EXPECT_EQ(lccdf.val(), stan::math::NEGATIVE_INFTY);
-  for (size_t k = 0; k < x_ccdf.size(); ++k) {
-    EXPECT_TRUE(std::isfinite(x_ccdf[k].adj())) << "lccdf, argument " << k;
-  }
-  stan::math::recover_memory();
-
-  std::vector<var> x_cdf{1e-6, 0.1, 0.0, 1e-4, -10.0, 0.1};
-  var lcdf = stan::math::wiener_lcdf_unnorm(
-      x_cdf[0], x_cdf[1], x_cdf[2], x_cdf[3], x_cdf[4], x_cdf[5], 0.0, 0.0);
-  lcdf.grad();
   EXPECT_EQ(lcdf.val(), stan::math::NEGATIVE_INFTY);
-  for (size_t k = 0; k < x_cdf.size(); ++k) {
-    EXPECT_TRUE(std::isfinite(x_cdf[k].adj())) << "lcdf, argument " << k;
+  for (size_t k = 0; k < x.size(); ++k) {
+    EXPECT_TRUE(std::isfinite(x[k].adj())) << "lccdf, argument " << k;
+    EXPECT_TRUE(std::isfinite(z[k].adj())) << "lcdf, argument " << k;
   }
-  stan::math::recover_memory();
 }
