@@ -23,23 +23,27 @@ inline void expect_relative(double expected, double actual) {
 template <typename F>
 void expect_rows(const std::vector<ref_row>& rows, const F& f) {
   using stan::math::var;
-  std::vector<var> y, mu, sigma, alpha;
-  double sum = 0;
   for (const auto& row : rows) {
     SCOPED_TRACE(::testing::Message()
                  << "y = " << row.y << ", mu = " << row.mu
                  << ", sigma = " << row.sigma << ", alpha = " << row.alpha);
+    expect_relative(row.value, f(row.y, row.mu, row.sigma, row.alpha));
+    var y = row.y;
+    f(y, row.mu, row.sigma, row.alpha).grad();
+    expect_relative(row.d_y, y.adj());
+    stan::math::recover_memory();
+    var alpha = row.alpha;
+    f(row.y, row.mu, row.sigma, alpha).grad();
+    expect_relative(row.d_alpha, alpha.adj());
+    stan::math::recover_memory();
+  }
+  std::vector<var> y, mu, sigma, alpha;
+  double sum = 0;
+  for (const auto& row : rows) {
     y.emplace_back(row.y);
     mu.emplace_back(row.mu);
     sigma.emplace_back(row.sigma);
     alpha.emplace_back(row.alpha);
-    expect_relative(row.value, f(row.y, row.mu, row.sigma, row.alpha));
-    var y_only = row.y;
-    f(y_only, row.mu, row.sigma, row.alpha).grad();
-    expect_relative(row.d_y, y_only.adj());
-    var alpha_only = row.alpha;
-    f(row.y, row.mu, row.sigma, alpha_only).grad();
-    expect_relative(row.d_alpha, alpha_only.adj());
     sum += row.value;
   }
   var lp = f(y, mu, sigma, alpha);

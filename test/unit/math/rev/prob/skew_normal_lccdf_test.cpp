@@ -51,6 +51,17 @@ TEST_F(AgradRev, ProbDistributionsSkewNormal_lccdf_short_tail) {
   skew_normal_cdf_test::expect_rows(skew_normal_lccdf_test::short_tail, lccdf);
 }
 
+TEST_F(AgradRev, ProbDistributionsSkewNormal_lccdf_infinite_y) {
+  using stan::math::INFTY;
+  using stan::math::var;
+  std::vector<var> y{INFTY, -INFTY, 0.5};
+  var lp = stan::math::skew_normal_lccdf(y, 0.0, 1.0, 2.0);
+  EXPECT_EQ(-INFTY, lp.val());
+  lp.grad();
+  EXPECT_EQ(0.0, y[0].adj());
+  EXPECT_EQ(0.0, y[1].adj());
+}
+
 // the message must name the calling function and show the original argument
 TEST_F(AgradRev, ProbDistributionsSkewNormal_lccdf_error_message) {
   EXPECT_THROW_MSG(
