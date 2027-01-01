@@ -157,14 +157,17 @@ inline return_type_t<T_y, T_loc, T_scale, T_shape> skew_normal_lcdf_impl(
         }
       }
       cdf_log += log_cdf;
-      if constexpr (is_autodiff_v<T_y>) {
-        partials<0>(ops_partials)[n] += d_z / sigma_val;
-      }
-      if constexpr (is_autodiff_v<T_loc>) {
-        partials<1>(ops_partials)[n] -= d_z / sigma_val;
-      }
-      if constexpr (is_autodiff_v<T_scale>) {
-        partials<2>(ops_partials)[n] -= d_z / sigma_val * z;
+      if constexpr (calc_d_z) {
+        const T_partials_return d_y = d_z / sigma_val;
+        if constexpr (is_autodiff_v<T_y>) {
+          partials<0>(ops_partials)[n] += d_y;
+        }
+        if constexpr (is_autodiff_v<T_loc>) {
+          partials<1>(ops_partials)[n] -= d_y;
+        }
+        if constexpr (is_autodiff_v<T_scale>) {
+          partials<2>(ops_partials)[n] -= d_y * z;
+        }
       }
       if constexpr (is_autodiff_v<T_shape>) {
         partials<3>(ops_partials)[n] += d_alpha;
