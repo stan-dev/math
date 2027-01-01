@@ -90,7 +90,7 @@ TEST(laplace_marginal_tol, solver_3_saddle_point_throws) {
 }
 
 // At the saddle point (0, 0) both pivots are positive, and only the sign of the
-// permutation shows that det(B) < 0. The reference at the maximum is mpmath's.
+// permutation shows that det(B) < 0. The reference value is from mpmath.
 TEST(laplace_marginal_tol, solver_3_odd_permutation_saddle_point_throws) {
   Eigen::MatrixXd K(2, 2);
   K << 1.0, -1.5, -1.5, 4.0;
