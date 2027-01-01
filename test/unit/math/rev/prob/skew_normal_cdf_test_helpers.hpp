@@ -8,33 +8,43 @@
 
 namespace skew_normal_cdf_test {
 
-// One reference point: the arguments, the log cdf or log ccdf, and its
-// partials with respect to y, mu, sigma and alpha.
+// The arguments, the log cdf or log ccdf, and its partials, from mpmath.
 struct ref_row {
   double y, mu, sigma, alpha;
   double value, d_y, d_mu, d_sigma, d_alpha;
 };
 
-// Compares the value and all four partials of f(y, mu, sigma, alpha) with
-// the reference, to the relative tolerance rel_tol.
+inline void expect_relative(double expected, double actual) {
+  EXPECT_NEAR(expected, actual, 1e-12 * std::fabs(expected));
+}
+
+// Compares f(y, mu, sigma, alpha) and its partials with each row, and the
+// vectorized call over all rows with their sum.
 template <typename F>
-void expect_row(const ref_row& r, const F& f, double rel_tol) {
+void expect_rows(const std::vector<ref_row>& rows, const F& f) {
   using stan::math::var;
-  var y = r.y;
-  var mu = r.mu;
-  var sigma = r.sigma;
-  var alpha = r.alpha;
+  std::vector<var> y, mu, sigma, alpha;
+  double sum = 0;
+  for (const auto& row : rows) {
+    SCOPED_TRACE(::testing::Message()
+                 << "y = " << row.y << ", mu = " << row.mu
+                 << ", sigma = " << row.sigma << ", alpha = " << row.alpha);
+    y.emplace_back(row.y);
+    mu.emplace_back(row.mu);
+    sigma.emplace_back(row.sigma);
+    alpha.emplace_back(row.alpha);
+    expect_relative(row.value, f(row.y, row.mu, row.sigma, row.alpha));
+    sum += row.value;
+  }
   var lp = f(y, mu, sigma, alpha);
-  std::vector<var> x{y, mu, sigma, alpha};
-  std::vector<double> g;
-  lp.grad(x, g);
-  const double ref[5] = {r.value, r.d_y, r.d_mu, r.d_sigma, r.d_alpha};
-  const double got[5] = {lp.val(), g[0], g[1], g[2], g[3]};
-  const char* name[5] = {"value", "d_y", "d_mu", "d_sigma", "d_alpha"};
-  for (int i = 0; i < 5; ++i) {
-    EXPECT_NEAR(got[i], ref[i], rel_tol * std::fabs(ref[i]))
-        << name[i] << " at y = " << r.y << ", mu = " << r.mu
-        << ", sigma = " << r.sigma << ", alpha = " << r.alpha;
+  lp.grad();
+  expect_relative(sum, lp.val());
+  for (size_t i = 0; i < rows.size(); ++i) {
+    SCOPED_TRACE(::testing::Message() << "row " << i);
+    expect_relative(rows[i].d_y, y[i].adj());
+    expect_relative(rows[i].d_mu, mu[i].adj());
+    expect_relative(rows[i].d_sigma, sigma[i].adj());
+    expect_relative(rows[i].d_alpha, alpha[i].adj());
   }
   stan::math::recover_memory();
 }
