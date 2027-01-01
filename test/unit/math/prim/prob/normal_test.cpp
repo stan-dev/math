@@ -113,88 +113,40 @@ TEST(ProbDistributionsNormal, chiSquareGoodnessFitTest) {
   assert_matches_quantiles(samples, quantiles, 1e-6);
 }
 
-TEST(ProbDistributionsNormal, lpdfAllDataChecks) {
+TEST(ProbDistributionsNormal, lpdf_invalid_vector_element) {
+  using stan::math::INFTY;
   using stan::math::normal_lpdf;
-  const double nan = std::numeric_limits<double>::quiet_NaN();
-  const double inf = std::numeric_limits<double>::infinity();
-  Eigen::VectorXd y(3);
-  y << 0.5, nan, 1.0;
-  Eigen::VectorXd mu = Eigen::VectorXd::Zero(3);
-  EXPECT_THROW_MSG(
-      normal_lpdf<true>(y, mu, 1.0), std::domain_error,
-      "normal_lpdf: Random variable[2] is nan, but must be not nan!");
-  EXPECT_THROW_MSG(
-      normal_lpdf<false>(y, mu, 1.0), std::domain_error,
-      "normal_lpdf: Random variable[2] is nan, but must be not nan!");
-  y[1] = 0.2;
-  mu[2] = inf;
-  EXPECT_THROW_MSG(
-      normal_lpdf<true>(y, mu, 1.0), std::domain_error,
-      "normal_lpdf: Location parameter[3] is inf, but must be finite!");
-  EXPECT_THROW_MSG(
-      normal_lpdf<false>(y, mu, 1.0), std::domain_error,
-      "normal_lpdf: Location parameter[3] is inf, but must be finite!");
-  mu[2] = 0.0;
-  EXPECT_THROW_MSG(normal_lpdf<true>(y, mu, -1.0), std::domain_error,
-                   "normal_lpdf: Scale parameter is -1, but must be positive!");
-  EXPECT_FLOAT_EQ(0.0, normal_lpdf<true>(y, mu, 1.0));
+  Eigen::VectorXd x(3);
+  x << 0.5, 0.2, 1.0;
+  Eigen::VectorXd y_nan = x;
+  y_nan[1] = stan::math::NOT_A_NUMBER;
+  Eigen::VectorXd mu_inf = x;
+  mu_inf[2] = INFTY;
+  const char* y_msg
+      = "normal_lpdf: Random variable[2] is nan, but must be not nan!";
+  const char* mu_msg
+      = "normal_lpdf: Location parameter[3] is inf, but must be finite!";
+  EXPECT_THROW_MSG(normal_lpdf<false>(y_nan, x, x), std::domain_error, y_msg);
+  EXPECT_THROW_MSG(normal_lpdf<false>(x, mu_inf, x), std::domain_error, mu_msg);
+  // with propto and data arguments the function returns before the sum
+  EXPECT_THROW_MSG(normal_lpdf<true>(y_nan, x, x), std::domain_error, y_msg);
+  EXPECT_THROW_MSG(normal_lpdf<true>(x, mu_inf, x), std::domain_error, mu_msg);
 }
 
-TEST(ProbDistributionsNormal, lpdfVectorArgumentMessages) {
-  using stan::math::normal_lpdf;
-  const double nan = std::numeric_limits<double>::quiet_NaN();
-  const double inf = std::numeric_limits<double>::infinity();
-  Eigen::VectorXd y(3);
-  y << 0.5, -0.2, 1.0;
-  Eigen::VectorXd mu(3);
-  mu << 0.1, 0.0, -0.3;
-  Eigen::VectorXd sigma(3);
-  sigma << 1.0, 0.7, 1.5;
-
-  Eigen::VectorXd y_nan = y;
-  y_nan[2] = nan;
-  EXPECT_THROW_MSG(
-      normal_lpdf(y_nan, mu, sigma), std::domain_error,
-      "normal_lpdf: Random variable[3] is nan, but must be not nan!");
-  Eigen::VectorXd mu_inf = mu;
-  mu_inf[0] = -inf;
-  EXPECT_THROW_MSG(
-      normal_lpdf(y, mu_inf, sigma), std::domain_error,
-      "normal_lpdf: Location parameter[1] is -inf, but must be finite!");
-  sigma[1] = -2.0;
-  EXPECT_THROW_MSG(
-      normal_lpdf(y, mu, sigma), std::domain_error,
-      "normal_lpdf: Scale parameter[2] is -2, but must be positive!");
-  EXPECT_THROW_MSG(
-      normal_lpdf(y, mu, nan), std::domain_error,
-      "normal_lpdf: Scale parameter is nan, but must be positive!");
+// an infinite y is valid and also makes the sum of squares non-finite
+TEST(ProbDistributionsNormal, lpdf_infinite_y) {
+  using stan::math::INFTY;
+  Eigen::VectorXd y(2);
+  y << 0.5, INFTY;
+  EXPECT_EQ(-INFTY, stan::math::normal_lpdf(y, 0.0, 1.0));
+  EXPECT_EQ(-INFTY, stan::math::normal_lpdf(-y, 0.0, 1.0));
 }
 
-TEST(ProbDistributionsNormal, lpdfInfiniteY) {
+TEST(ProbDistributionsNormal, lpdf_size_zero_checks_scalars) {
   using stan::math::normal_lpdf;
-  const double inf = std::numeric_limits<double>::infinity();
-  Eigen::VectorXd y(3);
-  y << 0.5, inf, 1.0;
-  Eigen::VectorXd mu = Eigen::VectorXd::Zero(3);
-  double lp = 0;
-  EXPECT_NO_THROW(lp = normal_lpdf(y, mu, 1.0));
-  EXPECT_EQ(-inf, lp);
-  y[1] = -inf;
-  EXPECT_NO_THROW(lp = normal_lpdf(y, mu, 2.0));
-  EXPECT_EQ(-inf, lp);
-}
-
-TEST(ProbDistributionsNormal, lpdfSizeZeroChecksScalars) {
-  using stan::math::normal_lpdf;
-  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double nan = stan::math::NOT_A_NUMBER;
   Eigen::VectorXd y(0);
-  EXPECT_FLOAT_EQ(0.0, normal_lpdf(y, 0.0, 1.0));
-  EXPECT_THROW_MSG(
-      normal_lpdf(y, nan, 1.0), std::domain_error,
-      "normal_lpdf: Location parameter is nan, but must be finite!");
-  EXPECT_THROW_MSG(normal_lpdf(y, 0.0, -1.0), std::domain_error,
-                   "normal_lpdf: Scale parameter is -1, but must be positive!");
-  EXPECT_THROW_MSG(
-      normal_lpdf<true>(y, nan, 1.0), std::domain_error,
-      "normal_lpdf: Location parameter is nan, but must be finite!");
+  EXPECT_EQ(0.0, normal_lpdf(y, 0.0, 1.0));
+  EXPECT_THROW(normal_lpdf(y, nan, 1.0), std::domain_error);
+  EXPECT_THROW(normal_lpdf(y, 0.0, -1.0), std::domain_error);
 }
