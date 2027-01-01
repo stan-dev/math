@@ -199,10 +199,8 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
   // derivatives (controllable by user)
   const auto log_error_derivatives = log(error_bound);
   const T_partials_return absolute_error_hcubature = 0.0;
-  // eps_rel(Integration), at most 0.9e-6: the partials for sw and st0 have
-  // the form f / (sw cdf) - 1 / sw, which magnifies the integration error
   const T_partials_return relative_error_hcubature
-      = .9 * fmin(error_bound, 1e-6);
+      = .9 * fmin(error_bound, 1e-6);  // eps_rel(Integration)
   const T_partials_return log_error_absolute = log(1e-12);
   const int maximal_evaluations_hcubature = 6000;
   T_partials_return lccdf = 0.0;
@@ -243,10 +241,7 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
       xmin[0] = -1;
       xmax[0] = 1;
     }
-    // The st0 variable runs over [0, 1] also if st0 > y - t0: a trial whose
-    // non-decision time ends after y contributes P to the ccdf
-    // (wiener7_integrate_cdf with Ccdf). The integrand is smooth there, as
-    // the ccdf tends to P with all its derivatives in t.
+    // no upper limit for st0 > y - t0: a trial that starts after y has ccdf P
 
     T_partials_return hcubature_err
         = log_error_absolute - log_error_cdf + LOG_TWO + 1;
@@ -266,9 +261,7 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
             relative_error_hcubature / 2);
     lccdf += log(ccdf);
     if (!(ccdf > 0)) {
-      // The ccdf underflows: the log ccdf is -inf. The series tolerances of
-      // the gradient integrals below are relative to the ccdf and would have
-      // no lower bound, so skip them.
+      // the tolerances of the gradient integrals are relative to the ccdf
       continue;
     }
 
@@ -281,8 +274,7 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
     // computation of derivatives and precision checks
     if constexpr (!is_constant_all<T_y>::value
                   || !is_constant_all<T_t0>::value) {
-      // series tolerance of the density relative to the ccdf, which divides
-      // the integral
+      // series tolerance relative to the ccdf, which divides the integral
       const auto params_t = std::make_tuple(
           y_value, a_value, v_value, w_value, t0_value, sv_value, sw_value,
           st0_value, log_error_absolute - LOG_TWO + fmin(0.0, log(ccdf)));
@@ -398,8 +390,7 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
       if (st0_value == 0) {
         partials<7>(ops_partials)[i] = 0.0;
       } else {
-        // -1/st0 + ccdf(y - t0 - st0) / (st0 ccdf), also if y - t0 - st0 <= 0,
-        // where the ccdf is P
+        // for y - t0 - st0 <= 0, the ccdf at this end point is P
         const auto t0_st0 = t0_value + st0_value;
         if (sw_value == 0 && sv_value == 0) {
           deriv = internal::estimate_with_err_check<4, 0>(

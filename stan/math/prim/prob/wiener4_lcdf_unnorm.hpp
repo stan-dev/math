@@ -119,16 +119,9 @@ inline auto log_probability_GradAV(const T_a& a, const T_v& v, const T_w& w) {
 }
 
 /**
- * Log of Mill's ratio for the normal distribution,
- * log(Phi(-x) / phi(x)).
- *
- * For x >= 0 this is evaluated as log(sqrt(pi / 2) erfcx(x / sqrt(2))),
- * which is exact as an identity. The difference
- * std_normal_lcdf(-x) - std_normal_lpdf(x) is the same quantity, but both
- * terms grow like -x^2 / 2 while the result stays O(log x), so the
- * subtraction loses digits without bound as x grows. For x < 0 the two
- * terms have opposite sign and do not cancel, and erfcx would overflow
- * below about -37, so the difference is kept there.
+ * Log of Mill's ratio for the normal distribution, log(Phi(-x) / phi(x)).
+ * For x >= 0 it uses erfcx, because the difference of the two logs loses
+ * digits as x grows; for x < 0 erfcx can overflow.
  *
  * @param x A scalar
  * @return The natural logarithm of Mill's ratio
@@ -320,8 +313,7 @@ inline auto wiener4_cdf_grad_a(const T_y& y, const T_a& a, const T_v& v,
       auto temp_4 = make_finite(exp(d_k_2 + logMill(x_over_sqrt_y_4)));
       auto ans_4 = temp_4 * neg_vy - sqrt_y * exp_d_k_2;
 
-      // d/da of g(r_1) - g(r_2), r_1 = a (2k + 1 - w), r_2 = a (2k + 1 + w);
-      // (ans_1 + ans_2) and (ans_3 + ans_4) are y g'(r_1) and y g'(r_2)
+      // the terms at a (2k + 1 - w) minus the terms at a (2k + 1 + w)
       ans += (ans_1 + ans_2) * (2.0 * k + one_m_w)
              - (ans_3 + ans_4) * (2.0 * k + 2.0 - one_m_w);
     }
@@ -535,7 +527,7 @@ inline auto wiener4_cdf_grad_w(const T_y& y, const T_a& a, const T_v& v,
       auto temp_4 = make_finite(exp(d_k_2 + logMill(x_over_sqrt_y_4)));
       auto ans_4 = temp_4 * neg_vy - sqrt_y * exp_d_k_2;
 
-      // d/dw of g(r_1) - g(r_2): r_1 decreases and r_2 increases with w
+      // a (2k + 1 - w) decreases and a (2k + 1 + w) increases with w
       ans += (ans_1 + ans_2 + ans_3 + ans_4) * a;
     }
     F_k = make_finite(exp(one_m_w_a_neg_v + 0.5 * square(neg_v) * y));

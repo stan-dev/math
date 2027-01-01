@@ -92,17 +92,10 @@ inline auto wiener_prob_derivative_term(const T_a& a, const T_v& v,
 }
 
 /**
- * Log of the wiener4 ccdf, P - F, from its large-time series, and the
- * derivatives of this log with respect to a, w and v. With u = 1 - w and
- * b = -v (upper boundary),
- *   P - F = 2 pi / a^2 exp(-u a b - b^2 y / 2) S,
- *   S = sum_{k >= 1} k sin(k pi u) e_k / d_k,
- *   e_k = exp(-k^2 pi^2 y / (2 a^2)),  d_k = b^2 + k^2 pi^2 / a^2.
- * Where F is close to P, the difference P - F loses digits; the series
- * does not. The sum stops when a bound of the remaining terms (and, if
- * Grad, of the remaining terms of the derivative sums) is below
- * exp(log_err) |S|. The bound uses |k sin(k pi u) e_k / d_k| <= a^2 / pi^2
- * e_k / k.
+ * Log of the wiener4 ccdf, P - F, and its derivatives from the large-time
+ * series, which is accurate where F is close to P:
+ *   P - F = 2 pi / a^2 exp((1 - w) a v - v^2 y / 2) sum_{k >= 1}
+ *     k sin(k pi (1 - w)) exp(-k^2 pi^2 y / (2 a^2)) / (v^2 + k^2 pi^2 / a^2)
  *
  * @tparam Grad Whether the derivatives are computed
  * @tparam T_y type of reaction time
@@ -476,8 +469,7 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
         = internal::wiener4_distribution<GradientCalc::OFF>(
             y_diff, a_value, v_value, w_value,
             log_error_absolute + fmin(0.0, fmax(log_prob_hit_upper, -1e3)));
-    // Where F is close to P, P - F loses digits: use the large-time series
-    // of P - F there, and its derivatives.
+    // P - F loses digits where F is close to P; its large-time series does not
     const bool use_series = !(log_cdf < log_prob_hit_upper - LOG_TWO);
     constexpr bool grad_series = !is_constant_all<T_a, T_w, T_v>::value;
     std::array<T_partials_return, 4> series{0.0, 0.0, 0.0, 0.0};
@@ -499,8 +491,7 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
 
     if constexpr (!is_constant_all<T_y>::value
                   || !is_constant_all<T_t0>::value) {
-      // density / ccdf, on the log scale, with a density tolerance relative
-      // to the ccdf
+      // density / ccdf on the log scale, with a tolerance relative to the ccdf
       const auto deriv_y
           = exp(internal::wiener5_density<GradientCalc::OFF>(
                     y_diff, a_value, v_value, w_value, 0.0,

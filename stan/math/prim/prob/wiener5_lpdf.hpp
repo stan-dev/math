@@ -293,8 +293,7 @@ inline auto wiener5_log_sum_exp(T_y&& y, T_a&& a, T_w&& w,
  * @param sv The inter-trial variability of the drift rate
  * @param log_err The log error tolerance in the computation of the number
  * of terms for the infinite sums
- * @param log_shift Subtracted from the log density before the
- * natural-scale result is formed; not used on the log scale
+ * @param log_shift Subtracted from the log density on the natural scale
  * @return density
  */
 template <bool NaturalScale = false, typename T_y, typename T_a, typename T_w,
@@ -343,8 +342,7 @@ inline auto wiener5_density(const T_y& y, const T_a& a, const T_v& v,
  * @param sv The inter-trial variability of the drift rate
  * @param log_err The log error tolerance in the computation of the number
  * of terms for the infinite sums
- * @param log_shift Subtracted from the log density before the
- * natural-scale result is formed; not used on the log scale
+ * @param log_shift Subtracted from the log density on the natural scale
  * @return Gradient with respect to t
  */
 template <bool WrtLog = false, typename T_y, typename T_a, typename T_w,
@@ -415,8 +413,7 @@ inline auto wiener5_grad_t(const T_y& y, const T_a& a, const T_v& v,
  * @param sv The inter-trial variability of the drift rate
  * @param log_err The log error tolerance in the computation of the number
  * of terms for the infinite sums
- * @param log_shift Subtracted from the log density before the
- * natural-scale result is formed; not used on the log scale
+ * @param log_shift Subtracted from the log density on the natural scale
  * @return Gradient with respect to a
  */
 template <bool WrtLog = false, typename T_y, typename T_a, typename T_w,
@@ -484,8 +481,7 @@ inline auto wiener5_grad_a(const T_y& y, const T_a& a, const T_v& v,
  * @param sv The inter-trial variability of the drift rate
  * @param log_err The log error tolerance in the computation of the number
  * of terms for the infinite sums
- * @param log_shift Subtracted from the log density before the
- * natural-scale result is formed; not used on the log scale
+ * @param log_shift Subtracted from the log density on the natural scale
  * @return Gradient with respect to v
  */
 template <bool WrtLog = false, typename T_y, typename T_a, typename T_w,
@@ -521,8 +517,7 @@ inline auto wiener5_grad_v(const T_y& y, const T_a& a, const T_v& v,
  * @param sv The inter-trial variability of the drift rate
  * @param log_err The log error tolerance in the computation of the number
  * of terms for the infinite sums
- * @param log_shift Subtracted from the log density before the
- * natural-scale result is formed; not used on the log scale
+ * @param log_shift Subtracted from the log density on the natural scale
  * @return Gradient with respect to w
  */
 template <bool WrtLog = false, typename T_y, typename T_a, typename T_w,
@@ -652,8 +647,7 @@ inline auto wiener5_grad_w(const T_y& y, const T_a& a, const T_v& v,
  * @param sv The inter-trial variability of the drift rate
  * @param log_err The log error tolerance in the computation of the number
  * of terms for the infinite sums
- * @param log_shift Subtracted from the log density before the
- * natural-scale result is formed; not used on the log scale
+ * @param log_shift Subtracted from the log density on the natural scale
  * @return Gradient with respect to sv
  */
 template <bool WrtLog = false, typename T_y, typename T_a, typename T_w,
@@ -880,9 +874,7 @@ inline auto wiener_lpdf(const T_y& y, const T_a& a, const T_t0& t0,
     log_density += l_density;
 
     const auto new_est_err = l_density + log_error_derivative - LOG_FOUR;
-    // The series tolerance of the gradient functions is absolute (for the
-    // derivative of the density). Where the density is below 1, make it
-    // relative to the density, or the series stop too early.
+    // relative to the density where the density is below 1
     const auto log_error_gradient = log_error_absolute + fmin(0.0, l_density);
 
     // computation of derivatives and precision checks

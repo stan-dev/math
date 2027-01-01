@@ -121,6 +121,8 @@ inline auto conditionally_grad_sw_cdf(F&& functor, T_y&& y_diff, T_a&& a,
  * integration
  *
  * @tparam GradSW Whether the wiener7 gradient function is passed
+ * @tparam Ccdf Whether the functor is a ccdf or a gradient of it, which is
+ * not 0 for a trial that starts after y
  * @tparam Wiener7FunctorT Type of functor
  * @tparam Targs... Types of arguments in parameter pack
  *
@@ -161,14 +163,11 @@ inline auto wiener7_integrate_cdf(const Wiener7FunctorT& wiener7_functor,
                                        : -0.5 * square(factor) - LOG_SQRT_PI
                                              - 0.5 * LOG_TWO + log1p(temp)
                                              - 2.0 * log1m(temp);
-          // Near x = +-1 the drift new_v is huge and its weight exp(temp2)
-          // is 0; the functors can return NaN there, and 0 * NaN is NaN.
+          // the functors can return NaN at the huge drifts of weight 0
           if (exp(temp2) == 0) {
             return ret_t(0.0);
           }
-          // A trial whose non-decision time ends after y has cdf 0. For the
-          // ccdf (Ccdf), it contributes P, so the ccdf functors are called
-          // with y_diff = 0, where they return P or its derivatives.
+          // a trial that starts after y has cdf 0 and ccdf P
           const bool before_start = y - new_t0 <= 0;
           if (before_start && (!Ccdf || GradT || Distribution)) {
             return ret_t(0.0);
@@ -387,10 +386,8 @@ inline auto wiener_lcdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
   // derivatives (controllable by user)
   const auto lerror_bound = log(error_bound);
   const T_partials_return absolute_error_hcubature = 0.0;
-  // eps_rel(Integration), at most 0.9e-6: the partials for sw and st0 have
-  // the form f / (sw cdf) - 1 / sw, which magnifies the integration error
   const T_partials_return relative_error_hcubature
-      = .9 * fmin(error_bound, 1e-6);
+      = .9 * fmin(error_bound, 1e-6);  // eps_rel(Integration)
   const T_partials_return log_error_absolute = log(1e-12);
   const int maximal_evaluations_hcubature = 6000;
   T_partials_return lcdf = 0.0;
@@ -454,9 +451,7 @@ inline auto wiener_lcdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
             relative_error_hcubature / 2);
     lcdf += log(cdf);
     if (!(cdf > 0)) {
-      // The cdf underflows: the log cdf is -inf. The series tolerances of
-      // the gradient integrals below are relative to the cdf and would have
-      // no lower bound, so skip them.
+      // the tolerances of the gradient integrals are relative to the cdf
       continue;
     }
 
@@ -468,8 +463,7 @@ inline auto wiener_lcdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
 
     if constexpr (!is_constant_all<T_y>::value
                   || !is_constant_all<T_t0>::value) {
-      // series tolerance of the density relative to the cdf, which divides
-      // the integral
+      // series tolerance relative to the cdf, which divides the integral
       const auto params_t = std::make_tuple(
           y_value, a_value, v_value, w_value, t0_value, sv_value, sw_value,
           st0_value, log_error_absolute - LOG_TWO + fmin(0.0, log(cdf)));

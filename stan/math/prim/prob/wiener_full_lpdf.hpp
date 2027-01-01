@@ -158,10 +158,8 @@ inline double wiener7_log_shift(double y, double a, double v, double w,
 }
 
 /**
- * Factor by which wiener7_integrate() multiplies the functor result. SW and
- * ST0 give the gradients of sw and st0 by differentiation under the
- * integral: the integrand depends on sw through w + sw (x_w - 0.5) and on
- * st0 through y - t0 - st0 x_t.
+ * Factor of the functor result in wiener7_integrate(). SW and ST0 give the
+ * gradients of sw and st0 by differentiation under the integral.
  */
 enum class Wiener7Weight { NONE, SW, ST0 };
 
@@ -172,10 +170,8 @@ enum class Wiener7Weight { NONE, SW, ST0 };
  *
  * @tparam GradSW Whether the gradient of sw is computed
  * @tparam GradW7 Whether the gradient of w is computed in the full model
- * @tparam Weight Factor of the functor result: none; (x_w - 0.5) for the
- * gradient of sw, with the functor results at w +- sw (x_w - 0.5)
- * subtracted (x_w in [0.5, 1]); -x_t for the gradient of st0 (x_w, x_t: the
- * integration variables of sw and st0)
+ * @tparam Weight Factor of the functor result: none, x_w - 0.5 (with x_w
+ * in [0.5, 1]) or -x_t, where x_w and x_t are the variables of sw and st0
  * @tparam Wiener7FunctorT Type of functor
  * @tparam T_err Type of error in hcubature
  * @tparam Targs... Types of arguments in parameter pack
@@ -210,9 +206,7 @@ inline auto wiener7_integrate(const Wiener7FunctorT& wiener7_functor,
                 wiener7_functor, y - new_t0, a, v, new_w, sv, sw, log_error,
                 log_shift);
             if constexpr (Weight == Wiener7Weight::SW) {
-              // x_w in [0.5, 1]: the integrand on [0, 1] folded at 0.5. Its
-              // odd part cancels at each node, not in the sum over nodes,
-              // and the integrand is not 0 on the center line x_w = 0.5.
+              // the integrand folded at 0.5, so that its odd part cancels
               const auto mirror_w = w - sw_val * (x_vec[0] - 0.5);
               return ret_t((x_vec[0] - 0.5)
                            * (value
@@ -550,10 +544,7 @@ inline auto wiener_lpdf(const T_y& y, const T_a& a, const T_t0& t0,
       xmax[dim - 1] = fmin(1.0, (y_value - t0_value) / st0_value);
     }
 
-    // The integrands are evaluated as exp(log density - log_shift), so that
-    // they neither underflow nor overflow where the density is far from 1.
-    // Every integral below is scaled by exp(-log_shift), which cancels in the
-    // partials, and the error tolerances are relative to exp(log_shift).
+    // every integral is scaled by exp(-log_shift), so that it cannot underflow
     const double t_max = st0_value != 0 ? value_of_rec(xmax[dim - 1]) : 0.0;
     const auto log_shift_on_grid = [&](int n) {
       return internal::wiener7_log_shift(
@@ -577,8 +568,7 @@ inline auto wiener_lpdf(const T_y& y, const T_a& a, const T_t0& t0,
     };
     T_partials_return density = integrate_density();
     if (!(density > 1e-100 && density < 1e100)) {
-      // The coarse grid missed the region where the density is largest:
-      // shift by the largest log density on a finer grid instead.
+      // the coarse grid missed the region where the density is largest
       log_shift = log_shift_on_grid(16);
       std::get<9>(params) = log_shift;
       density = integrate_density();
@@ -655,10 +645,7 @@ inline auto wiener_lpdf(const T_y& y, const T_a& a, const T_t0& t0,
       if (sw_value == 0) {
         partials<6>(ops_partials)[i] = 0;
       } else if (st0_value != 0 && sw_value < 1e-3) {
-        // For small sw the end-point form below, (integral over the st0
-        // variable) / density - 1 / sw, multiplies the errors of two
-        // separate integrations by 1 / sw. Use differentiation under the
-        // integral instead (one more 2-D integral).
+        // the end-point form below multiplies the integration error by 1 / sw
         Eigen::Matrix<T_partials_return, -1, 1> xmin_sw = xmin;
         xmin_sw[0] = 0.5;
         partials<6>(ops_partials)[i]
@@ -699,7 +686,7 @@ inline auto wiener_lpdf(const T_y& y, const T_a& a, const T_t0& t0,
       } else if (y_value - (t0_value + st0_value) <= 0) {
         partials<7>(ops_partials)[i] = -1 / st0_value;
       } else if (sw_value != 0 && st0_value < 1e-3) {
-        // Differentiation under the integral, as for sw above.
+        // the end-point form below multiplies the integration error by 1 / st0
         partials<7>(ops_partials)[i]
             = internal::wiener7_integrate<GradientCalc::OFF, GradientCalc::OFF,
                                           internal::Wiener7Weight::ST0>(

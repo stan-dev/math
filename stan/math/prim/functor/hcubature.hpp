@@ -481,9 +481,7 @@ inline auto hcubature(const F& integrand, const ParsTuple& pars, const int dim,
     box_t box2(box.a_, std::move(mb), result_2, kdivide_2);
     result += result_1 + result_2 - box.I_;
     err += err_1 + err_2 - err_vec[err_idx];
-    // The two halves replace the box. A box that stayed in the list with
-    // error 0 would be split again once all other errors are 0, and its
-    // integral would then be counted twice.
+    // The halves replace the box, so that its integral is not counted twice
     ms[err_idx] = std::move(box1);
     err_vec[err_idx] = err_1;
     ms.push_back(std::move(box2));
