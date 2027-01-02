@@ -293,7 +293,7 @@ inline auto wiener5_log_sum_exp(T_y&& y, T_a&& a, T_w&& w,
  * @param sv The inter-trial variability of the drift rate
  * @param log_err The log error tolerance in the computation of the number
  * of terms for the infinite sums
- * @param log_shift Subtracted from the log density on the natural scale
+ * @param log_shift The result on the natural scale is divided by exp(log_shift)
  * @return density
  */
 template <bool NaturalScale = false, typename T_y, typename T_a, typename T_w,
@@ -342,7 +342,7 @@ inline auto wiener5_density(const T_y& y, const T_a& a, const T_v& v,
  * @param sv The inter-trial variability of the drift rate
  * @param log_err The log error tolerance in the computation of the number
  * of terms for the infinite sums
- * @param log_shift Subtracted from the log density on the natural scale
+ * @param log_shift The result on the natural scale is divided by exp(log_shift)
  * @return Gradient with respect to t
  */
 template <bool WrtLog = false, typename T_y, typename T_a, typename T_w,
@@ -413,7 +413,7 @@ inline auto wiener5_grad_t(const T_y& y, const T_a& a, const T_v& v,
  * @param sv The inter-trial variability of the drift rate
  * @param log_err The log error tolerance in the computation of the number
  * of terms for the infinite sums
- * @param log_shift Subtracted from the log density on the natural scale
+ * @param log_shift The result on the natural scale is divided by exp(log_shift)
  * @return Gradient with respect to a
  */
 template <bool WrtLog = false, typename T_y, typename T_a, typename T_w,
@@ -481,7 +481,7 @@ inline auto wiener5_grad_a(const T_y& y, const T_a& a, const T_v& v,
  * @param sv The inter-trial variability of the drift rate
  * @param log_err The log error tolerance in the computation of the number
  * of terms for the infinite sums
- * @param log_shift Subtracted from the log density on the natural scale
+ * @param log_shift The result on the natural scale is divided by exp(log_shift)
  * @return Gradient with respect to v
  */
 template <bool WrtLog = false, typename T_y, typename T_a, typename T_w,
@@ -517,7 +517,7 @@ inline auto wiener5_grad_v(const T_y& y, const T_a& a, const T_v& v,
  * @param sv The inter-trial variability of the drift rate
  * @param log_err The log error tolerance in the computation of the number
  * of terms for the infinite sums
- * @param log_shift Subtracted from the log density on the natural scale
+ * @param log_shift The result on the natural scale is divided by exp(log_shift)
  * @return Gradient with respect to w
  */
 template <bool WrtLog = false, typename T_y, typename T_a, typename T_w,
@@ -647,7 +647,7 @@ inline auto wiener5_grad_w(const T_y& y, const T_a& a, const T_v& v,
  * @param sv The inter-trial variability of the drift rate
  * @param log_err The log error tolerance in the computation of the number
  * of terms for the infinite sums
- * @param log_shift Subtracted from the log density on the natural scale
+ * @param log_shift The result on the natural scale is divided by exp(log_shift)
  * @return Gradient with respect to sv
  */
 template <bool WrtLog = false, typename T_y, typename T_a, typename T_w,

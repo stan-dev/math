@@ -27,7 +27,7 @@ namespace internal {
  * @param sv The inter-trial variability of the drift rate
  * @param sw The inter-trial variability of the relative starting point
  * @param log_error The log error tolerance, relative to exp(log_shift)
- * @param log_shift The densities are formed as exp(log density - log_shift)
+ * @param log_shift The result on the natural scale is divided by exp(log_shift)
  * @return Gradient with respect to sw, scaled by exp(-log_shift)
  */
 template <typename T_y, typename T_a, typename T_v, typename T_w, typename T_sv,
@@ -70,7 +70,7 @@ inline auto wiener7_grad_sw(const T_y& y, const T_a& a, const T_v& v,
  * @param sv The inter-trial variability of the drift rate
  * @param sw The inter-trial variability of the relative starting point
  * @param log_error The log error tolerance, relative to exp(log_shift)
- * @param log_shift The functor result is scaled by exp(-log_shift)
+ * @param log_shift The result on the natural scale is divided by exp(log_shift)
  * @return Functor applied to arguments
  */
 template <GradientCalc GradSW, typename F, typename T_y, typename T_a,
@@ -108,7 +108,7 @@ inline auto conditionally_grad_sw(F&& functor, T_y&& y_diff, T_a&& a, T_v&& v,
  * @param sv The inter-trial variability of the drift rate
  * @param sw The inter-trial variability of the relative starting point
  * @param log_error The log error tolerance, relative to exp(log_shift)
- * @param log_shift The functor result is scaled by exp(-log_shift)
+ * @param log_shift The result on the natural scale is divided by exp(log_shift)
  * @return Functor applied to arguments
  */
 template <GradientCalc GradSW, typename F, typename T_y, typename T_a,
@@ -256,7 +256,7 @@ inline auto wiener7_integrate(const Wiener7FunctorT& wiener7_functor,
  * @param sw The inter-trial variability of the relative starting point
  * @param st0 The inter-trial variability of the non-decision time
  * @param precision_derivatives Level of precision in estimation of partial
- derivatives
+ derivatives; the relative tolerance of the integrals is at most 1e-6
  * @return The log of the Wiener first passage time density with
  *  the specified arguments for upper boundary responses
  * @throw std::domain_error if non-decision time \c t0 is greater than reaction
@@ -309,7 +309,8 @@ inline auto wiener7_integrate(const Wiener7FunctorT& wiener7_functor,
  target += wiener_lpdf(y, a, t0, w, v, sv)
  @endcode
  *
- * To also control the precision in the estimation of the partial derivatives:
+ * To also control the precision in the estimation of the partial derivatives
+ * (values above 1e-6 do not loosen the integration):
  @code
  target += wiener_lpdf(y, a, t0, w, v, sv, sw, st0, precision);
  @endcode
@@ -461,7 +462,7 @@ inline auto wiener_lpdf(const T_y& y, const T_a& a, const T_t0& t0,
   // for precs. 1e-6, 1e-12, see Hartmann et al. (2021), Henrich et al. (2023)
   // precision for density
   const T_partials_return log_error_density = log(1e-6);
-  // precision for derivatives (controllable by user)
+  // precision for derivatives (by user, but at most 1e-6 in the integrals)
   const auto error_bound = precision_derivatives;
   const auto log_error_derivative = log(error_bound);
   const T_partials_return absolute_error_hcubature = 0.0;
@@ -515,19 +516,20 @@ inline auto wiener_lpdf(const T_y& y, const T_a& a, const T_t0& t0,
     // underflow; if both grids miss a narrow peak, do not scale
     for (int grid_size : {2, 16, 0}) {
       log_shift = NEGATIVE_INFTY;
-      for (int j = 0; j <= (sw_value != 0 ? grid_size : 0) && grid_size > 0;
-           ++j) {
-        const double w_grid
-            = value_of_rec(w_value + sw_value * (1.0 * j / grid_size - 0.5));
-        for (int k = 0; k <= (st0_value != 0 ? grid_size : 0); ++k) {
-          const double y_diff = value_of_rec(
-              y_value - t0_value - st0_value * xmax[dim - 1] * k / grid_size);
-          if (y_diff > 0) {
-            log_shift
-                = fmax(log_shift,
-                       internal::wiener5_density<GradientCalc::OFF>(
-                           y_diff, value_of_rec(a_value), value_of_rec(v_value),
-                           w_grid, value_of_rec(sv_value), log(1e-12)));
+      if (grid_size > 0) {
+        for (int j = 0; j <= (sw_value != 0 ? grid_size : 0); ++j) {
+          const double w_grid
+              = value_of_rec(w_value + sw_value * (1.0 * j / grid_size - 0.5));
+          for (int k = 0; k <= (st0_value != 0 ? grid_size : 0); ++k) {
+            const double y_diff = value_of_rec(
+                y_value - t0_value - st0_value * xmax[dim - 1] * k / grid_size);
+            if (y_diff > 0) {
+              log_shift = fmax(
+                  log_shift,
+                  internal::wiener5_density<GradientCalc::OFF>(
+                      y_diff, value_of_rec(a_value), value_of_rec(v_value),
+                      w_grid, value_of_rec(sv_value), log(1e-12)));
+            }
           }
         }
       }

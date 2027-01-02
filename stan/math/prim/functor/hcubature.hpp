@@ -484,7 +484,7 @@ inline auto hcubature(const F& integrand, const ParsTuple& pars, const int dim,
     err_vec[err_idx] = err_1;
     ms.push_back(std::move(box2));
     err_vec.push_back(err_2);
-    // new sums: an update would keep the rounding error of the first boxes
+    // sums of all boxes: the rounding error of an update can be larger than err
     result = 0.0;
     err = 0.0;
     for (size_t i = 0; i < ms.size(); ++i) {
