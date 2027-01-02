@@ -275,6 +275,21 @@ TEST(ProbDistributionsNegBinomial2, zeroOne) {
   }
 }
 
+TEST(ProbDistributionsNegBinomial2, integer_mu_and_phi_match_double) {
+  using stan::math::neg_binomial_2_lpmf;
+  const std::vector<int> n{3, 0, 57};
+  const std::vector<int> mu{2, 9, 3000};
+  const std::vector<int> phi{5, 4, 11};
+  const std::vector<double> mu_double(mu.begin(), mu.end());
+  const std::vector<double> phi_double(phi.begin(), phi.end());
+  for (size_t i = 0; i < n.size(); ++i) {
+    EXPECT_DOUBLE_EQ(neg_binomial_2_lpmf(n[i], mu[i], phi[i]),
+                     neg_binomial_2_lpmf(n[i], mu_double[i], phi_double[i]));
+  }
+  EXPECT_DOUBLE_EQ(neg_binomial_2_lpmf(n, mu, phi),
+                   neg_binomial_2_lpmf(n, mu_double, phi_double));
+}
+
 TEST(ProbDistributionsNegativeBinomial2Log, distributionCheck) {
   check_counts_real_real(NegativeBinomial2LogTestRig());
 }

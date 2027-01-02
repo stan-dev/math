@@ -3,6 +3,7 @@
 #include <stan/math.hpp>
 #include <gtest/gtest.h>
 #include <test/unit/math/opencl/util.hpp>
+#include <test/unit/math/rev/prob/neg_binomial_2_reference.hpp>
 #include <vector>
 
 TEST(ProbDistributionsNegBinomial2Log, error_checking) {
@@ -176,6 +177,20 @@ TEST(ProbDistributionsNegBinomial2Log, opencl_matches_cpu_eta_phi_scalar) {
                                                 n, eta, phi);
   stan::math::test::compare_cpu_opencl_prim_rev(
       neg_binomial_2_log_lpmf_functor_propto, n, eta, phi);
+}
+
+TEST(ProbDistributionsNegBinomial2Log, opencl_reference_values) {
+  using neg_binomial_2_reference_internal::neg_binomial_2_log_references;
+  using stan::math::var;
+  for (const auto& ref : neg_binomial_2_log_references) {
+    stan::math::matrix_cl<int> n_cl(std::vector<int>{ref.n});
+    var eta = ref.location;
+    var phi = ref.phi;
+    var lp = stan::math::neg_binomial_2_log_lpmf(n_cl, eta, phi);
+    lp.grad();
+    expect_reference(ref, lp.val(), eta.adj(), phi.adj());
+    stan::math::recover_memory();
+  }
 }
 
 #endif

@@ -1,5 +1,6 @@
 #include <stan/math/rev.hpp>
 #include <test/unit/math/rev/util.hpp>
+#include <test/unit/math/rev/prob/neg_binomial_2_reference.hpp>
 #include <stan/math/prim.hpp>
 #include <gtest/gtest.h>
 #include <vector>
@@ -632,4 +633,97 @@ TEST_F(AgradRev,
   EXPECT_THROW(
       stan::math::neg_binomial_2_log_glm_lpmf(y, x, alpha, beta, sigmaw3),
       std::domain_error);
+}
+
+TEST_F(AgradRev, NegBinomial2LogGLM_reference_values) {
+  using neg_binomial_2_reference_internal::neg_binomial_2_log_glm_references;
+  using stan::math::var;
+  for (const auto& ref : neg_binomial_2_log_glm_references) {
+    Eigen::MatrixXd x
+        = Eigen::Map<const Eigen::VectorXd>(ref.x.data(), ref.x.size());
+    var alpha = ref.alpha;
+    Eigen::Matrix<var, Eigen::Dynamic, 1> beta(1);
+    beta << ref.beta;
+    var phi = ref.phi;
+    var lp
+        = stan::math::neg_binomial_2_log_glm_lpmf(ref.y, x, alpha, beta, phi);
+    lp.grad();
+    expect_reference(ref, lp.val(), alpha.adj(), beta(0).adj(), phi.adj());
+
+    stan::math::set_zero_all_adjoints();
+    Eigen::Matrix<var, Eigen::Dynamic, 1> alpha_vec
+        = Eigen::VectorXd::Constant(x.rows(), ref.alpha).cast<var>();
+    Eigen::Matrix<var, Eigen::Dynamic, 1> phi_vec
+        = Eigen::VectorXd::Constant(x.rows(), ref.phi).cast<var>();
+    var lp_vec = stan::math::neg_binomial_2_log_glm_lpmf(ref.y, x, alpha_vec,
+                                                         beta, phi_vec);
+    lp_vec.grad();
+    expect_reference(ref, lp_vec.val(), alpha_vec.adj().sum(), beta(0).adj(),
+                     phi_vec.adj().sum());
+
+    if (ref.y.size() == 1) {
+      stan::math::set_zero_all_adjoints();
+      var lp_scalar = stan::math::neg_binomial_2_log_glm_lpmf(ref.y[0], x,
+                                                              alpha, beta, phi);
+      lp_scalar.grad();
+      expect_reference(ref, lp_scalar.val(), alpha.adj(), beta(0).adj(),
+                       phi.adj());
+    }
+    stan::math::recover_memory();
+  }
+}
+
+TEST_F(AgradRev, NegBinomial2LogGLM_propto_matches_neg_binomial_2_log) {
+  using stan::math::var;
+  const std::vector<int> y{3, 0, 7};
+  Eigen::MatrixXd x(3, 2);
+  x << 0.5, -0.2, 1.1, 0.3, -0.4, 0.8;
+  Eigen::VectorXd beta(2);
+  beta << 0.4, -0.3;
+  Eigen::Matrix<var, Eigen::Dynamic, 1> beta_var = beta.cast<var>();
+  const double alpha = 0.3;
+  auto expect_match = [&](const auto& y, const auto& alpha, const auto& beta,
+                          const auto& phi) {
+    auto theta = stan::math::add(stan::math::multiply(x, beta), alpha);
+    EXPECT_NEAR(
+        stan::math::value_of(stan::math::neg_binomial_2_log_glm_lpmf<true>(
+            y, x, alpha, beta, phi)),
+        stan::math::value_of(
+            stan::math::neg_binomial_2_log_lpmf<true>(y, theta, phi)),
+        1e-12);
+  };
+  for (double phi : {3.5, 1e15}) {
+    const Eigen::VectorXd phi_vec = Eigen::VectorXd::Constant(3, phi);
+    const Eigen::Matrix<var, Eigen::Dynamic, 1> phi_vec_var
+        = phi_vec.cast<var>();
+    expect_match(y, alpha, beta_var, var(phi));
+    expect_match(3, alpha, beta_var, var(phi));
+    expect_match(y, alpha, beta, var(phi));
+    expect_match(y, alpha, beta_var, phi);
+    expect_match(3, alpha, beta_var, phi);
+    expect_match(y, alpha, beta_var, phi_vec);
+    expect_match(y, alpha, beta, phi_vec_var);
+    expect_match(y, alpha, beta_var, phi_vec_var);
+    expect_match(y, var(alpha), beta, phi);
+    expect_match(3, var(alpha), beta, var(phi));
+  }
+}
+
+TEST_F(AgradRev, NegBinomial2LogGLM_integer_phi_matches_double) {
+  using stan::math::neg_binomial_2_log_glm_lpmf;
+  using stan::math::var;
+  const std::vector<int> y{3, 0, 7};
+  const std::vector<int> phi{5, 4, 11};
+  const std::vector<double> phi_double(phi.begin(), phi.end());
+  const Eigen::MatrixXd x = Eigen::VectorXd::LinSpaced(3, -1.0, 1.0);
+  const Eigen::VectorXd beta = Eigen::VectorXd::Constant(1, 0.4);
+  var alpha = 0.3;
+  var lp = neg_binomial_2_log_glm_lpmf(y, x, alpha, beta, phi);
+  lp.grad();
+  const double d_alpha = alpha.adj();
+  stan::math::set_zero_all_adjoints();
+  var lp_double = neg_binomial_2_log_glm_lpmf(y, x, alpha, beta, phi_double);
+  lp_double.grad();
+  EXPECT_DOUBLE_EQ(lp.val(), lp_double.val());
+  EXPECT_DOUBLE_EQ(d_alpha, alpha.adj());
 }

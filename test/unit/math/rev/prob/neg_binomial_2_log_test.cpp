@@ -1,5 +1,6 @@
 #include <stan/math/rev.hpp>
 #include <test/unit/math/rev/util.hpp>
+#include <test/unit/math/rev/prob/neg_binomial_2_reference.hpp>
 #include <test/unit/math/expect_near_rel.hpp>
 #include <gtest/gtest.h>
 #include <boost/math/differentiation/finite_difference.hpp>
@@ -698,4 +699,17 @@ TEST_F(AgradRev, ProbDistributionsNegBinomial2Log_derivatives_diff_sizes) {
                       - neg_binomial_2_log_lpmf(N, eta_dbl - eps, phi_dbl))
                      / (2 * eps);
   EXPECT_FLOAT_EQ(grad_diff, gradients[0]);
+}
+
+TEST_F(AgradRev, ProbDistributionsNegBinomial2Log_reference_values) {
+  using neg_binomial_2_reference_internal::neg_binomial_2_log_references;
+  using stan::math::var;
+  for (const auto& ref : neg_binomial_2_log_references) {
+    var eta = ref.location;
+    var phi = ref.phi;
+    var lp = stan::math::neg_binomial_2_log_lpmf(ref.n, eta, phi);
+    lp.grad();
+    expect_reference(ref, lp.val(), eta.adj(), phi.adj());
+    stan::math::recover_memory();
+  }
 }
