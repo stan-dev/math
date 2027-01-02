@@ -4,7 +4,10 @@
 
 #include <stan/math/opencl/kernel_cl.hpp>
 #include <stan/math/opencl/kernels/device_functions/digamma.hpp>
-#include <stan/math/opencl/kernels/device_functions/log1p_exp.hpp>
+#include <stan/math/opencl/kernels/device_functions/digamma_diff.hpp>
+#include <stan/math/opencl/kernels/device_functions/lbeta.hpp>
+#include <stan/math/opencl/kernels/device_functions/lgamma_stirling.hpp>
+#include <stan/math/opencl/kernels/device_functions/lgamma_stirling_diff.hpp>
 
 namespace stan {
 namespace math {
@@ -46,14 +49,10 @@ static constexpr const char* neg_binomial_2_log_glm_kernel_code = STRINGIFY(
      * @param need_phi_derivative whether phi_derivative needs to be computed
      * @param need_phi_derivative_sum whether phi_derivative_sum needs to be
      * computed
-     * @param need_logp1 interpreted as boolean - whether first part logp_global
-     * needs to be computed
-     * @param need_logp2 interpreted as boolean - whether second part
-     * logp_global needs to be computed
-     * @param need_logp3 interpreted as boolean - whether third part logp_global
-     * needs to be computed
-     * @param need_logp4 interpreted as boolean - whether fourth part
-     * logp_global needs to be computed
+     * @param need_lchoose interpreted as boolean - whether
+     * lchoose(y + phi - 1, y) needs to be added to logp_global
+     * @param need_sub_y_theta interpreted as boolean - whether y * theta
+     * needs to be subtracted from logp_global
      */
     __kernel void neg_binomial_2_log_glm(
         __global double* logp_global, __global double* theta_derivative_global,
@@ -65,8 +64,7 @@ static constexpr const char* neg_binomial_2_log_glm_kernel_code = STRINGIFY(
         const int is_alpha_vector, const int is_phi_vector,
         const int need_theta_derivative, const int need_theta_derivative_sum,
         const int need_phi_derivative, const int need_phi_derivative_sum,
-        const int need_logp1, const int need_logp2, const int need_logp3,
-        const int need_logp4) {
+        const int need_lchoose, const int need_sub_y_theta) {
       const int gid = get_global_id(0);
       const int lid = get_local_id(0);
       const int lsize = get_local_size(0);
@@ -91,38 +89,41 @@ static constexpr const char* neg_binomial_2_log_glm_kernel_code = STRINGIFY(
         }
         theta += alpha[gid * is_alpha_vector];
         double log_phi = log(phi);
-        double logsumexp_theta_logphi;
-        if (theta > log_phi) {
-          logsumexp_theta_logphi = theta + log1p_exp(log_phi - theta);
-        } else {
-          logsumexp_theta_logphi = log_phi + log1p_exp(theta - log_phi);
-        }
+        double theta_minus_log_phi = theta - log_phi;
+        double exp_neg_abs_diff = exp(-fabs(theta_minus_log_phi));
+        double log1p_exp_neg_abs_diff = log1p(exp_neg_abs_diff);
+        // log1p(mu / phi) with mu = exp(theta)
+        double log1p_mu_over_phi
+            = theta_minus_log_phi > 0
+                  ? theta_minus_log_phi + log1p_exp_neg_abs_diff
+                  : log1p_exp_neg_abs_diff;
+        double log1p_phi_over_mu
+            = theta_minus_log_phi > 0
+                  ? log1p_exp_neg_abs_diff
+                  : log1p_exp_neg_abs_diff - theta_minus_log_phi;
         double y_plus_phi = y + phi;
-        if (need_logp1) {
-          logp -= lgamma(y + 1);
+        // This form of the log density does not cancel for large phi
+        logp -= y * log1p_phi_over_mu + phi * log1p_mu_over_phi;
+        if (need_lchoose) {
+          logp -= stan_lbeta(phi, y + 1) + log(y_plus_phi);
         }
-        if (need_logp2) {
-          logp -= lgamma(phi);
-          if (phi != 0) {
-            logp += phi * log(phi);
-          }
+        if (need_sub_y_theta) {
+          logp -= y * theta;
         }
-        logp -= y_plus_phi * logsumexp_theta_logphi;
-        if (need_logp3) {
-          logp += y * theta;
-        }
-        if (need_logp4) {
-          logp += lgamma(y_plus_phi);
-        }
-        double theta_exp = exp(theta);
-        theta_derivative = y - theta_exp * y_plus_phi / (theta_exp + phi);
+        // mu / (mu + phi) without mu itself, which overflows for theta > 709
+        double mu_over_mu_plus_phi
+            = (theta_minus_log_phi > 0 ? 1.0 : exp_neg_abs_diff)
+              / (1.0 + exp_neg_abs_diff);
+        theta_derivative = y - y_plus_phi * mu_over_mu_plus_phi;
         if (need_theta_derivative) {
           theta_derivative_global[gid] = theta_derivative;
         }
         if (need_phi_derivative) {
-          phi_derivative = 1 - y_plus_phi / (theta_exp + phi) + log_phi
-                           - logsumexp_theta_logphi + digamma(y_plus_phi)
-                           - digamma(phi);
+          double phi_over_mu_plus_phi
+              = (theta_minus_log_phi > 0 ? exp_neg_abs_diff : 1.0)
+                / (1.0 + exp_neg_abs_diff);
+          phi_derivative = mu_over_mu_plus_phi - phi_over_mu_plus_phi * y / phi
+                           - log1p_mu_over_phi + digamma_diff(phi, y);
           if (!need_phi_derivative_sum) {
             phi_derivative_global[gid] = phi_derivative;
           }
@@ -195,11 +196,13 @@ static constexpr const char* neg_binomial_2_log_glm_kernel_code = STRINGIFY(
  */
 const kernel_cl<out_buffer, out_buffer, out_buffer, out_buffer, in_buffer,
                 in_buffer, in_buffer, in_buffer, in_buffer, int, int, int, int,
-                int, int, int, int, int, int, int, int, int>
-    neg_binomial_2_log_glm("neg_binomial_2_log_glm",
-                           {digamma_device_function, log1p_exp_device_function,
-                            neg_binomial_2_log_glm_kernel_code},
-                           {{"REDUCTION_STEP_SIZE", 4}, {"LOCAL_SIZE_", 64}});
+                int, int, int, int, int, int, int>
+    neg_binomial_2_log_glm(
+        "neg_binomial_2_log_glm",
+        {digamma_device_function, digamma_diff_device_function,
+         lgamma_stirling_device_function, lgamma_stirling_diff_device_function,
+         lbeta_device_function, neg_binomial_2_log_glm_kernel_code},
+        {{"REDUCTION_STEP_SIZE", 4}, {"LOCAL_SIZE_", 64}});
 
 }  // namespace opencl_kernels
 }  // namespace math

@@ -11,8 +11,9 @@
 #include <stan/math/prim/meta.hpp>
 #include <stan/math/prim/err.hpp>
 #include <stan/math/prim/fun/eval.hpp>
-#include <stan/math/prim/fun/lgamma.hpp>
-#include <stan/math/prim/fun/lmultiply.hpp>
+#include <stan/math/prim/fun/lbeta.hpp>
+#include <stan/math/prim/fun/log.hpp>
+#include <stan/math/prim/fun/promote_scalar.hpp>
 #include <stan/math/prim/fun/size.hpp>
 #include <stan/math/prim/fun/sum.hpp>
 #include <cmath>
@@ -105,8 +106,8 @@ neg_binomial_2_log_glm_lpmf(const T_y_cl& y, const T_x_cl& x,
 
   // copy any scalars to device, as this is expected by the kernel
   const auto& y_val_cl = to_matrix_cl(y_val);
-  const auto& alpha_val_cl = to_matrix_cl(alpha_val);
-  const auto& phi_val_cl = to_matrix_cl(phi_val);
+  const auto& alpha_val_cl = to_matrix_cl(promote_scalar<double>(alpha_val));
+  const auto& phi_val_cl = to_matrix_cl(promote_scalar<double>(phi_val));
 
   const int local_size
       = opencl_kernels::neg_binomial_2_log_glm.get_option("LOCAL_SIZE_");
@@ -122,13 +123,10 @@ neg_binomial_2_log_glm_lpmf(const T_y_cl& y, const T_x_cl& x,
   const bool need_phi_derivative_sum = need_phi_derivative && !is_phi_vector;
   matrix_cl<double> phi_derivative_cl(
       need_phi_derivative ? (need_phi_derivative_sum ? wgs : N) : 0, 1);
-  const bool need_logp1 = include_summand<propto>::value;
-  const bool need_logp2
-      = include_summand<propto, T_phi_cl>::value && is_phi_vector;
-  const bool need_logp3
-      = include_summand<propto, T_x_cl, T_alpha_cl, T_beta_cl>::value;
-  const bool need_logp4 = include_summand<propto, T_phi_cl>::value
-                          && (is_y_vector || is_phi_vector);
+  const bool need_lchoose = include_summand<propto, T_phi_cl>::value
+                            && (is_y_vector || is_phi_vector);
+  const bool need_sub_y_theta
+      = !include_summand<propto, T_x_cl, T_alpha_cl, T_beta_cl>::value;
   matrix_cl<double> logp_cl(wgs, 1);
 
   try {
@@ -138,7 +136,7 @@ neg_binomial_2_log_glm_lpmf(const T_y_cl& y, const T_x_cl& x,
         y_val_cl, x_val, alpha_val_cl, beta_val, phi_val_cl, N, M, is_y_vector,
         is_alpha_vector, is_phi_vector, need_theta_derivative,
         need_theta_derivative_sum, need_phi_derivative, need_phi_derivative_sum,
-        need_logp1, need_logp2, need_logp3, need_logp4);
+        need_lchoose, need_sub_y_theta);
   } catch (const cl::Error& e) {
     check_opencl_error(function, e);
   }
@@ -160,12 +158,9 @@ neg_binomial_2_log_glm_lpmf(const T_y_cl& y, const T_x_cl& x,
         = isfinite(phi_val) && phi_val > 0;
   }
 
-  if constexpr (include_summand<propto, T_phi_cl>::value && !is_phi_vector) {
-    logp += N * (lmultiply(phi_val, phi_val) - lgamma(phi_val));
-  }
   if constexpr (include_summand<propto, T_phi_cl>::value && !is_y_vector
                 && !is_phi_vector) {
-    logp += lgamma(y_val + phi_val) * N;
+    logp -= N * (lbeta(phi_val, y_val + 1.0) + log(y_val + phi_val));
   }
 
   auto ops_partials = make_partials_propagator(x, alpha, beta, phi);
