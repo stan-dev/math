@@ -26,6 +26,15 @@ TEST(ProbDistributionsDirichletMultinomial, DirichletMultinomial) {
   EXPECT_FLOAT_EQ(-304.5664433, dirichlet_multinomial_lpmf(ns, theta));
 }
 
+TEST(ProbDistributionsDirichletMultinomial, sum_of_counts_above_int_max) {
+  const std::vector<int> ns{2000000000, 2000000000, 0};
+  Eigen::VectorXd alpha(3);
+  alpha << 2.0, 3.0, 5.0;
+  // mpmath
+  EXPECT_NEAR(dirichlet_multinomial_lpmf(ns, alpha), -122.62812243980612,
+              1e-10);
+}
+
 TEST(ProbDistributionsDirichletMultinomial, Propto) {
   using Eigen::Dynamic;
   using Eigen::Matrix;

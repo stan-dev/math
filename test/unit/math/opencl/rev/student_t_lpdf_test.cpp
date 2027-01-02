@@ -3,6 +3,7 @@
 #include <stan/math.hpp>
 #include <gtest/gtest.h>
 #include <test/unit/math/opencl/util.hpp>
+#include <test/unit/math/rev/prob/student_t_lpdf_reference.hpp>
 #include <vector>
 
 TEST(ProbDistributionsStudentT, error_checking) {
@@ -158,6 +159,42 @@ TEST(ProbDistributionsStudentT, opencl_matches_cpu_big) {
   stan::math::test::compare_cpu_opencl_prim_rev(
       student_t_lpdf_functor_propto, y.transpose().eval(),
       nu.transpose().eval(), mu.transpose().eval(), sigma.transpose().eval());
+}
+
+TEST(ProbDistributionsStudentT, opencl_matches_cpu_nu_around_series_threshold) {
+  Eigen::VectorXd y(4);
+  y << 0.5, -1.3, 2.1, 0.7;
+  Eigen::VectorXd nu(4);
+  nu << 2.5, 39.9, 40.0, 1e14;
+  stan::math::test::compare_cpu_opencl_prim_rev(student_t_lpdf_functor, y, nu,
+                                                0.3, 1.2);
+}
+
+TEST(ProbDistributionsStudentT, opencl_reference_values) {
+  using stan::math::var;
+  for (const auto& ref : student_t_lpdf_reference_internal::references) {
+    Eigen::Matrix<var, Eigen::Dynamic, 1> y(1);
+    y << ref.y;
+    Eigen::Matrix<var, Eigen::Dynamic, 1> nu_vec(1);
+    nu_vec << ref.nu;
+    var mu = ref.mu;
+    var sigma = ref.sigma;
+    var lp = stan::math::student_t_lpdf(stan::math::to_matrix_cl(y),
+                                        stan::math::to_matrix_cl(nu_vec), mu,
+                                        sigma);
+    lp.grad();
+    expect_reference(ref, lp.val(), y(0).adj(), nu_vec(0).adj(), mu.adj(),
+                     sigma.adj());
+
+    stan::math::set_zero_all_adjoints();
+    var nu = ref.nu;
+    var lp_scalar = stan::math::student_t_lpdf(stan::math::to_matrix_cl(y), nu,
+                                               mu, sigma);
+    lp_scalar.grad();
+    expect_reference(ref, lp_scalar.val(), y(0).adj(), nu.adj(), mu.adj(),
+                     sigma.adj());
+    stan::math::recover_memory();
+  }
 }
 
 #endif

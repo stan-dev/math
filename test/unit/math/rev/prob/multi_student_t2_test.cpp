@@ -6,6 +6,8 @@
 #include <test/unit/math/rev/prob/test_gradients_multi_student_t.hpp>
 #include <test/unit/math/prim/prob/agrad_distributions_multi_student_t.hpp>
 #include <gtest/gtest.h>
+#include <algorithm>
+#include <cmath>
 #include <vector>
 #include <string>
 
@@ -266,9 +268,9 @@ struct vectorized_multi_student_t_fun {
     using Eigen::Dynamic;
     using Eigen::Matrix;
     using std::vector;
-    vector<Matrix<T_y, is_row_vec_y, is_row_vec_y * -1> > y(
+    vector<Matrix<T_y, is_row_vec_y, is_row_vec_y * -1>> y(
         L_, Matrix<T_y, is_row_vec_y, is_row_vec_y * -1>(K_));
-    vector<Matrix<T_mu, is_row_vec_mu, is_row_vec_mu * -1> > mu(
+    vector<Matrix<T_mu, is_row_vec_mu, is_row_vec_mu * -1>> mu(
         L_, Matrix<T_mu, is_row_vec_mu, is_row_vec_mu * -1>(K_));
     Matrix<T_sigma, Dynamic, Dynamic> Sigma(K_, K_);
     int pos = 0;
@@ -619,4 +621,33 @@ TEST_F(AgradRev, ProbDistributionsMultiStudentT_check_varis_on_stack) {
       multi_student_t_lpdf<true>(y, nu, mu, to_var(Sigma)));
 
   stan::math::recover_memory();
+}
+
+TEST_F(AgradRev, ProbDistributionsMultiStudentT_reference_values) {
+  // mpmath at 90 digits: nu, value and d/dnu at y = (1, 1), mu = 0, Sigma = I
+  using stan::math::var;
+  const std::vector<std::vector<double>> references = {
+      {0x1.d1a94a2000000p+39, -2.8378770664103455, 9.9999999999866667e-25},
+      {0x1.74876e8000000p+36, -2.8378770664193455, 9.9999999998666667e-23},
+      {0x1.dcd6500000000p+29, -2.8378770674093455, 9.9999999866666667e-19},
+  };
+  const Eigen::VectorXd y = Eigen::VectorXd::Ones(2);
+  const Eigen::VectorXd mu = Eigen::VectorXd::Zero(2);
+  const Eigen::MatrixXd Sigma = Eigen::MatrixXd::Identity(2, 2);
+  for (const auto& ref : references) {
+    var nu = ref[0];
+    var lp = stan::math::multi_student_t_lpdf(y, nu, mu, Sigma);
+    lp.grad();
+    EXPECT_NEAR(lp.val(), ref[1], 1e-12 * std::fabs(ref[1]));
+    // nu * d/dnu is below 1e-8 here, so this check is absolute
+    EXPECT_NEAR(ref[0] * nu.adj(), ref[0] * ref[2], 1e-11);
+
+    stan::math::set_zero_all_adjoints();
+    const std::vector<Eigen::VectorXd> y_array{y, y};
+    var lp_array = stan::math::multi_student_t_lpdf(y_array, nu, mu, Sigma);
+    lp_array.grad();
+    EXPECT_NEAR(lp_array.val(), 2 * ref[1], 1e-12 * std::fabs(ref[1]));
+    EXPECT_NEAR(ref[0] * nu.adj(), 2 * ref[0] * ref[2], 1e-11);
+    stan::math::recover_memory();
+  }
 }

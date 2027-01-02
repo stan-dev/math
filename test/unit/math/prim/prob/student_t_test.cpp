@@ -89,3 +89,34 @@ TEST(ProbDistributionsStudentT, chiSquareGoodnessFitTest) {
   // Assert that they match
   assert_matches_quantiles(samples, quantiles, 1e-6);
 }
+
+TEST(ProbDistributionsStudentT, nu_series) {
+  // mpmath: nu, lgamma((nu + 1) / 2) - lgamma(nu / 2) - log(nu) / 2 and
+  // digamma((nu + 1) / 2) - digamma(nu / 2)
+  const std::vector<std::vector<double>> references = {
+      {40.0, -0.35282293972566408, 0.025312402465497531},
+      {45.0, -0.35212868885871372, 0.022469074896240749},
+      {60.0, -0.35074006410965103, 0.016805536276136208},
+      {1000.0, -0.34682359023830604, 0.0010004999997500005},
+  };
+  for (const auto& ref : references) {
+    EXPECT_NEAR(stan::math::internal::student_t_nu_constant_fun::fun(ref[0]),
+                ref[1], 2e-16);
+    EXPECT_NEAR(stan::math::internal::student_t_nu_digamma_fun::fun(ref[0]),
+                ref[2], 2e-17);
+  }
+}
+
+TEST(ProbDistributionsStudentT, integer_nu_matches_double_nu) {
+  const std::vector<int> nu{1, 7, 40, 50, 2000};
+  const std::vector<double> nu_double(nu.begin(), nu.end());
+  for (size_t i = 0; i < nu.size(); ++i) {
+    EXPECT_DOUBLE_EQ(stan::math::student_t_lpdf(3.0, nu[i], 1.0, 2.0),
+                     stan::math::student_t_lpdf(3.0, nu_double[i], 1.0, 2.0));
+  }
+  EXPECT_DOUBLE_EQ(stan::math::student_t_lpdf(3.0, nu, 1.0, 2.0),
+                   stan::math::student_t_lpdf(3.0, nu_double, 1.0, 2.0));
+  // mpmath
+  EXPECT_NEAR(stan::math::student_t_lpdf(3, 1, 1, 2), -2.5310242469692908,
+              1e-14);
+}

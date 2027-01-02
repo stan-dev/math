@@ -2,6 +2,9 @@
 #include <gtest/gtest.h>
 #include <boost/random/mersenne_twister.hpp>
 #include <boost/math/distributions.hpp>
+#include <algorithm>
+#include <cmath>
+#include <vector>
 
 TEST(ProbDistributionsLkjCorr, testIdentity) {
   boost::random::mt19937 rng;
@@ -128,4 +131,28 @@ TEST(ProbDistributionsLkjCorrCholesky, testHalf) {
   eta = 1.0;
   f = stan::math::do_lkj_constant(eta, K);
   EXPECT_FLOAT_EQ(f - 0.4904146, stan::math::lkj_corr_cholesky_lpdf(L, eta));
+}
+
+TEST(ProbDistributionsLkjCorr, constant_reference_values) {
+  // mpmath: K, eta and the log normalizing constant
+  struct Reference {
+    unsigned int K;
+    double eta;
+    double value;
+  };
+  const std::vector<Reference> references = {
+      {1, 1.0, 0.0},
+      {1, 2.5, 0.0},
+      {2, 1.0, -0.69314718055994531},
+      {2, 2.5, -0.16390063283767394},
+      {4, 1.0, -2.4593588084941978},
+      {4, 2.5, -0.23771490324397421},
+      {10, 1.0, 0.38233199079380641},
+      {10, 2.5, 9.4466171824231197},
+  };
+  for (const auto& ref : references) {
+    EXPECT_NEAR(stan::math::do_lkj_constant(ref.eta, ref.K), ref.value,
+                1e-14 * std::max(1.0, std::fabs(ref.value)))
+        << "K = " << ref.K << ", eta = " << ref.eta;
+  }
 }

@@ -5,6 +5,9 @@
 #include <boost/random/mersenne_twister.hpp>
 #include <boost/math/distributions.hpp>
 #include <gtest/gtest.h>
+#include <algorithm>
+#include <cmath>
+#include <vector>
 
 TEST_F(AgradRev, ProbDistributionsLkjCorr_var) {
   using stan::math::var;
@@ -106,4 +109,36 @@ TEST_F(AgradRev, ProbDistributionsLkjCorrCholesky_gradients3) {
   gradient(test_func_3, x3, fx_ad, grad_ad);
   test_grad_near(grad, grad_ad);
   EXPECT_FLOAT_EQ(fx, fx_ad);
+}
+
+TEST_F(AgradRev, ProbDistributionsLkjCorr_reference_values) {
+  // mpmath at 90 digits, for the 3 x 3 identity matrix; the last point is the
+  // uniform distribution
+  using stan::math::var;
+  struct Reference {
+    double eta;
+    double value;
+    double d_eta;
+  };
+  const std::vector<Reference> references = {
+      {0x1.c6bf526340000p+49, 5.0091069763591928e+1, 1.4999999999999999e-15},
+      {0x1.772aa3f848000p+51, 5.1881953466300579e+1, 4.5454545454545453e-16},
+      {0x1.802ba9f400000p+41, 4.1520320547827412e+1, 4.5454545454544307e-13},
+      {1.0, -1.596312591138855, 1.3862943611198906},
+  };
+  const Eigen::MatrixXd identity = Eigen::MatrixXd::Identity(3, 3);
+  for (const auto& ref : references) {
+    for (bool cholesky : {false, true}) {
+      var eta = ref.eta;
+      var lp = cholesky ? stan::math::lkj_corr_cholesky_lpdf(identity, eta)
+                        : stan::math::lkj_corr_lpdf(identity, eta);
+      lp.grad();
+      const double eta_d_eta = ref.eta * ref.d_eta;
+      EXPECT_NEAR(lp.val(), ref.value,
+                  1e-12 * std::max(1.0, std::fabs(ref.value)));
+      EXPECT_NEAR(ref.eta * eta.adj(), eta_d_eta,
+                  1e-11 * std::max(1.0, std::fabs(eta_d_eta)));
+      stan::math::recover_memory();
+    }
+  }
 }
