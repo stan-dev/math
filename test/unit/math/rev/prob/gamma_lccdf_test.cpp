@@ -274,27 +274,27 @@ TEST_F(
   EXPECT_LE(grads[0], 0.0);
 }
 
-TEST_F(AgradRev, ProbDistributionsGammalccdf_log1m_exp_lcdf_rounds_to_inf) {
+TEST_F(AgradRev, ProbDistributionsGammalccdf_far_tail) {
   using stan::math::gamma_lccdf;
   using stan::math::gamma_lcdf;
-  using stan::math::log1m_exp;
-  using stan::math::negative_infinity;
   using stan::math::var;
 
   double y_d = 20000.0;
   double alpha_d = 800.0;
   double beta_d = 0.1;
 
+  // references from mpmath at 60 digits or more
   double lcdf = gamma_lcdf(y_d, alpha_d, beta_d);
-  double log1m_lcdf = log1m_exp(lcdf);
 
   var y_v = y_d;
   var alpha_v = alpha_d;
   var beta_v = beta_d;
   var lccdf_var = gamma_lccdf(y_v, alpha_v, beta_v);
 
-  EXPECT_EQ(lcdf, 0.0);
-  EXPECT_EQ(log1m_lcdf, negative_infinity());
+  const double lcdf_expected = -1.48339094805287366e-205;
+  EXPECT_NEAR(lcdf_expected, lcdf, 1e-11 * std::fabs(lcdf_expected));
+  EXPECT_LT(lcdf, 0.0);
+  EXPECT_NEAR(-471.635613415639673, lccdf_var.val(), 1e-12 * 471.6);
   EXPECT_TRUE(std::isfinite(lccdf_var.val()));
   EXPECT_LT(lccdf_var.val(), 0.0);
 }
