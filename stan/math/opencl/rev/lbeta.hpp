@@ -36,10 +36,16 @@ inline auto lbeta(T_a&& a, T_b&& b) {
   return make_callback_var(
       lbeta(value_of(a_arena), value_of(b_arena)),
       [a_arena, b_arena](vari_value<matrix_cl<double>>& res) mutable {
-        auto digamma_ab = digamma(value_of(a_arena) + value_of(b_arena));
+        const auto& a_val = value_of(a_arena);
+        const auto& b_val = value_of(b_arena);
+        auto digamma_ab = digamma(a_val + b_val);
+        // Same branch as `internal::lbeta_partial()`, so CPU and device agree
+        auto a_deriv = select(a_val < 10.0, digamma(a_val) - digamma_ab,
+                              -digamma_diff(a_val, b_val));
+        auto b_deriv = select(b_val < 10.0, digamma(b_val) - digamma_ab,
+                              -digamma_diff(b_val, a_val));
         adjoint_results(a_arena, b_arena) += expressions(
-            elt_multiply(res.adj(), digamma(value_of(a_arena)) - digamma_ab),
-            elt_multiply(res.adj(), digamma(value_of(b_arena)) - digamma_ab));
+            elt_multiply(res.adj(), a_deriv), elt_multiply(res.adj(), b_deriv));
       });
 }
 

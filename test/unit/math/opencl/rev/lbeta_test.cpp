@@ -16,6 +16,20 @@ TEST(OpenCL_lbeta, value_small) {
   stan::math::test::compare_cpu_opencl_prim_rev(lbeta_functor, in1, in2);
 }
 
+TEST(OpenCL_lbeta, large_arguments) {
+  // scaled, so that the adjoint of the large argument is of order one
+  auto scaled_lbeta = [](const auto& a, const auto& b) {
+    return stan::math::multiply(1e14, stan::math::lbeta(a, b));
+  };
+  Eigen::VectorXd a(4);
+  a << 0.5, 1e14, 12.5, 3e13;
+  Eigen::VectorXd b(4);
+  b << 1e14, 1.5, 2e14, 1e14;
+  stan::math::test::compare_cpu_opencl_prim_rev(scaled_lbeta, a, b);
+  stan::math::test::compare_cpu_opencl_prim_rev(scaled_lbeta, a, 1.5);
+  stan::math::test::compare_cpu_opencl_prim_rev(scaled_lbeta, 1e14, b);
+}
+
 TEST(OpenCL_lbeta, zero) {
   Eigen::VectorXd in1;
   Eigen::VectorXd in2;
