@@ -227,7 +227,7 @@ inline auto wiener7_integrate_cdf(const Wiener7FunctorT& wiener7_functor,
  * @param sw The inter-trial variability of the relative starting point
  * @param st0 The inter-trial variability of the non-decision time
  * @param precision_derivatives Level of precision in estimation of partial
- * derivatives
+ * derivatives; the relative tolerance of the integrals is at most 1e-6
  *
  * @return log probability or log sum of probabilities for upper
  * boundary responses
@@ -544,7 +544,7 @@ inline auto wiener_lcdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
                 return internal::wiener7_cdf_grad_sw(args...);
               },
               hcubature_err, y_value - t0_value, a_value, v_value, w_value,
-              sw_value, log_error_absolute - LOG_TWO);
+              sw_value, std::get<8>(params));
           deriv = deriv / cdf - 1 / sw_value;
         } else {
           deriv = internal::wiener7_integrate_cdf<
@@ -576,14 +576,13 @@ inline auto wiener_lcdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
                     args...);
               },
               lerror_bound + log(st0_value), y_value - t0_st0, a_value, v_value,
-              w_value, log_error_absolute - LOG_TWO);
+              w_value, std::get<8>(params));
           deriv = deriv / st0_value / cdf - 1 / st0_value;
         } else {
           const int dim_st = (sv_value != 0) + (sw_value != 0);
-          const T_partials_return new_error = log_error_absolute - LOG_TWO;
           const auto& params_st
               = std::make_tuple(y_value, a_value, v_value, w_value, t0_st0,
-                                sv_value, sw_value, 0, new_error);
+                                sv_value, sw_value, 0, std::get<8>(params));
           deriv = internal::wiener7_integrate_cdf<
               GradientCalc::OFF, GradientCalc::OFF, GradientCalc::OFF,
               GradientCalc::OFF, GradientCalc::OFF, GradientCalc::OFF>(
