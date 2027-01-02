@@ -7,12 +7,16 @@
 #include <stan/math/prim/fun/as_array_or_scalar.hpp>
 #include <stan/math/prim/fun/as_value_column_array_or_scalar.hpp>
 #include <stan/math/prim/fun/constants.hpp>
+#include <stan/math/prim/fun/inv.hpp>
 #include <stan/math/prim/fun/log.hpp>
 #include <stan/math/prim/fun/max_size.hpp>
 #include <stan/math/prim/fun/size.hpp>
 #include <stan/math/prim/fun/size_zero.hpp>
+#include <stan/math/prim/fun/square.hpp>
+#include <stan/math/prim/fun/sum.hpp>
 #include <stan/math/prim/fun/to_ref.hpp>
 #include <stan/math/prim/fun/value_of.hpp>
+#include <stan/math/prim/fun/value_of_rec.hpp>
 #include <stan/math/prim/functor/partials_propagator.hpp>
 #include <cmath>
 
@@ -58,27 +62,26 @@ inline return_type_t<T_y, T_loc, T_scale> normal_lpdf(T_y&& y, T_loc&& mu,
   decltype(auto) mu_val = to_ref(as_value_column_array_or_scalar(mu_ref));
   decltype(auto) sigma_val = to_ref(as_value_column_array_or_scalar(sigma_ref));
 
-  check_not_nan(function, "Random variable", y_val);
-  check_finite(function, "Location parameter", mu_val);
   check_positive(function, "Scale parameter", sigma_val);
 
-  if (size_zero(y_ref, mu_ref, sigma_ref)) {
+  if (size_zero(y_ref, mu_ref, sigma_ref)
+      || !include_summand<propto, T_y, T_loc, T_scale>::value) {
+    check_not_nan(function, "Random variable", y_val);
+    check_finite(function, "Location parameter", mu_val);
     return 0.0;
   }
-  if constexpr (!include_summand<propto, T_y, T_loc, T_scale>::value) {
-    return 0.0;
+
+  auto inv_sigma = inv(sigma_val);
+  auto y_scaled = (y_val - mu_val) * inv_sigma;
+  const T_partials_return sum_sq = sum(square(y_scaled));
+  // a NaN y or a non-finite mu makes the sum of squares non-finite
+  if (unlikely(!std::isfinite(value_of_rec(sum_sq)))) {
+    check_not_nan(function, "Random variable", y_val);
+    check_finite(function, "Location parameter", mu_val);
   }
 
-  auto ops_partials = make_partials_propagator(y_ref, mu_ref, sigma_ref);
-
-  const auto& inv_sigma
-      = to_ref_if<is_any_autodiff_v<T_y, T_scale, T_loc>>(inv(sigma_val));
-  const auto& y_scaled = to_ref((y_val - mu_val) * inv_sigma);
-  const auto& y_scaled_sq
-      = to_ref_if<is_autodiff_v<T_scale>>(y_scaled * y_scaled);
-
-  size_t N = max_size(y_ref, mu_ref, sigma_ref);
-  T_partials_return logp = -0.5 * sum(y_scaled_sq);
+  const size_t N = max_size(y_ref, mu_ref, sigma_ref);
+  T_partials_return logp = -0.5 * sum_sq;
   if constexpr (include_summand<propto>::value) {
     logp += NEG_LOG_SQRT_TWO_PI * N;
   }
@@ -86,19 +89,18 @@ inline return_type_t<T_y, T_loc, T_scale> normal_lpdf(T_y&& y, T_loc&& mu,
     logp -= sum(log(sigma_val)) * N / math::size(sigma);
   }
 
-  if constexpr (is_any_autodiff_v<T_y, T_scale, T_loc>) {
-    auto scaled_diff = to_ref_if<
-        is_autodiff_v<
-            T_y> + is_autodiff_v<T_scale> + is_autodiff_v<T_loc> >= 2>(
-        inv_sigma * y_scaled);
-    if constexpr (is_autodiff_v<T_y>) {
-      partials<0>(ops_partials) = -scaled_diff;
-    }
-    if constexpr (is_autodiff_v<T_scale>) {
-      partials<2>(ops_partials) = inv_sigma * y_scaled_sq - inv_sigma;
-    }
-    if constexpr (is_autodiff_v<T_loc>) {
-      partials<1>(ops_partials) = std::move(scaled_diff);
+  auto ops_partials = make_partials_propagator(y_ref, mu_ref, sigma_ref);
+  if constexpr (is_autodiff_v<T_y>) {
+    partials<0>(ops_partials) = -inv_sigma * y_scaled;
+  }
+  if constexpr (is_autodiff_v<T_loc>) {
+    partials<1>(ops_partials) = inv_sigma * y_scaled;
+  }
+  if constexpr (is_autodiff_v<T_scale>) {
+    if constexpr (is_stan_scalar_v<std::decay_t<T_scale>>) {
+      partials<2>(ops_partials) = inv_sigma * (sum_sq - static_cast<double>(N));
+    } else {
+      partials<2>(ops_partials) = inv_sigma * square(y_scaled) - inv_sigma;
     }
   }
   return ops_partials.build(logp);

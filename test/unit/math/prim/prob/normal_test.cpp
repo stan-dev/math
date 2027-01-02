@@ -1,6 +1,7 @@
 #include <stan/math/prim.hpp>
 #include <test/unit/math/prim/prob/vector_rng_test_helper.hpp>
 #include <test/unit/math/prim/prob/util.hpp>
+#include <test/unit/util.hpp>
 #include <boost/math/distributions.hpp>
 #include <boost/random/mersenne_twister.hpp>
 #include <gtest/gtest.h>
@@ -110,4 +111,42 @@ TEST(ProbDistributionsNormal, chiSquareGoodnessFitTest) {
 
   // Assert that they match
   assert_matches_quantiles(samples, quantiles, 1e-6);
+}
+
+TEST(ProbDistributionsNormal, lpdf_invalid_vector_element) {
+  using stan::math::INFTY;
+  using stan::math::normal_lpdf;
+  Eigen::VectorXd x(3);
+  x << 0.5, 0.2, 1.0;
+  Eigen::VectorXd y_nan = x;
+  y_nan[1] = stan::math::NOT_A_NUMBER;
+  Eigen::VectorXd mu_inf = x;
+  mu_inf[2] = INFTY;
+  const char* y_msg
+      = "normal_lpdf: Random variable[2] is nan, but must be not nan!";
+  const char* mu_msg
+      = "normal_lpdf: Location parameter[3] is inf, but must be finite!";
+  EXPECT_THROW_MSG(normal_lpdf<false>(y_nan, x, x), std::domain_error, y_msg);
+  EXPECT_THROW_MSG(normal_lpdf<false>(x, mu_inf, x), std::domain_error, mu_msg);
+  // with propto and data arguments the function returns before the sum
+  EXPECT_THROW_MSG(normal_lpdf<true>(y_nan, x, x), std::domain_error, y_msg);
+  EXPECT_THROW_MSG(normal_lpdf<true>(x, mu_inf, x), std::domain_error, mu_msg);
+}
+
+// an infinite y is valid and also makes the sum of squares non-finite
+TEST(ProbDistributionsNormal, lpdf_infinite_y) {
+  using stan::math::INFTY;
+  Eigen::VectorXd y(2);
+  y << 0.5, INFTY;
+  EXPECT_EQ(-INFTY, stan::math::normal_lpdf(y, 0.0, 1.0));
+  EXPECT_EQ(-INFTY, stan::math::normal_lpdf(-y, 0.0, 1.0));
+}
+
+TEST(ProbDistributionsNormal, lpdf_size_zero_checks_scalars) {
+  using stan::math::normal_lpdf;
+  const double nan = stan::math::NOT_A_NUMBER;
+  Eigen::VectorXd y(0);
+  EXPECT_EQ(0.0, normal_lpdf(y, 0.0, 1.0));
+  EXPECT_THROW(normal_lpdf(y, nan, 1.0), std::domain_error);
+  EXPECT_THROW(normal_lpdf(y, 0.0, -1.0), std::domain_error);
 }
