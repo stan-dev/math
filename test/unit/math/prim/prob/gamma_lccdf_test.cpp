@@ -91,24 +91,24 @@ TEST(ProbGamma, lccdf_alpha_gt_30_small_y_old_code_rounds_to_zero) {
   EXPECT_DOUBLE_EQ(new_val, expected);
 }
 
-TEST(ProbGamma, lccdf_log1m_exp_lcdf_rounds_to_inf) {
+TEST(ProbGamma, lcdf_and_lccdf_far_tail) {
   using stan::math::gamma_lccdf;
   using stan::math::gamma_lcdf;
-  using stan::math::log1m_exp;
-  using stan::math::negative_infinity;
 
   double y = 20000.0;
   double alpha = 800.0;
   double beta = 0.1;
 
+  // references from mpmath at 60 digits or more
   double lcdf = gamma_lcdf(y, alpha, beta);
-  double log1m_lcdf = log1m_exp(lcdf);
   double lccdf = gamma_lccdf(y, alpha, beta);
 
-  EXPECT_EQ(lcdf, 0.0);
-  EXPECT_EQ(log1m_lcdf, negative_infinity());
+  const double lcdf_expected = -1.48339094805287366e-205;
+  EXPECT_NEAR(lcdf_expected, lcdf, 1e-11 * std::fabs(lcdf_expected));
+  EXPECT_LT(lcdf, 0.0);
   EXPECT_TRUE(std::isfinite(lccdf));
   EXPECT_LT(lccdf, 0.0);
+  EXPECT_NEAR(-471.635613415639673, lccdf, 1e-12 * 471.6);
 }
 
 TEST(ProbGamma, lccdf_large_alpha_large_y) {
