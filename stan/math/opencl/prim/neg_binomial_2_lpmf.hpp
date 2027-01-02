@@ -4,8 +4,10 @@
 
 #include <stan/math/prim/meta.hpp>
 #include <stan/math/prim/err.hpp>
+#include <stan/math/prim/fun/digamma_diff.hpp>
 #include <stan/math/prim/fun/elt_divide.hpp>
 #include <stan/math/prim/fun/elt_multiply.hpp>
+#include <stan/math/prim/fun/lbeta.hpp>
 #include <stan/math/opencl/kernel_generator.hpp>
 #include <stan/math/prim/functor/partials_propagator.hpp>
 #include <stan/math/prim/fun/lmultiply.hpp>
@@ -60,7 +62,8 @@ inline return_type_t<T_n_cl, T_location_cl, T_precision_cl> neg_binomial_2_lpmf(
   const auto& phi_col = as_column_vector_or_scalar(phi);
 
   const auto& mu_val = value_of(mu_col);
-  const auto& phi_val = value_of(phi_col);
+  // An integer phi would give integer divisions
+  const auto& phi_val = cast<double>(value_of(phi_col));
 
   auto check_n_nonnegative
       = check_cl(function, "Failures variable", n, "nonnegative");
@@ -79,8 +82,9 @@ inline return_type_t<T_n_cl, T_location_cl, T_precision_cl> neg_binomial_2_lpmf(
 
   auto logp1 = -elt_multiply(phi_val, log1p(elt_divide(mu_val, phi_val)))
                - elt_multiply(n, log_mu_plus_phi);
+  // lchoose(n + phi - 1, n), in a form that keeps small phi
   auto logp2 = static_select<include_summand<propto, T_precision_cl>::value>(
-      logp1 + binomial_coefficient_log(n_plus_phi - 1, n), logp1);
+      logp1 - lbeta(phi_val, n + 1.0) - log(n_plus_phi), logp1);
   auto logp_expr = colwise_sum(
       static_select<include_summand<propto, T_location_cl>::value>(
           logp2 + lmultiply(n, mu_val), logp2));
@@ -90,7 +94,7 @@ inline return_type_t<T_n_cl, T_location_cl, T_precision_cl> neg_binomial_2_lpmf(
       = select(mu_val < phi_val, log1p(-elt_divide(mu_val, mu_plus_phi)),
                log_phi - log_mu_plus_phi);
   auto phi_deriv = elt_divide(mu_val - n, mu_plus_phi) + log_term
-                   - digamma(phi_val) + digamma(n_plus_phi);
+                   + digamma_diff(phi_val, n);
 
   matrix_cl<double> logp_cl;
   matrix_cl<double> mu_deriv_cl;

@@ -6,13 +6,12 @@
 #include <stan/math/prim/fun/multiply.hpp>
 #include <stan/math/prim/fun/as_column_vector_or_scalar.hpp>
 #include <stan/math/prim/fun/as_array_or_scalar.hpp>
-#include <stan/math/prim/fun/digamma.hpp>
+#include <stan/math/prim/fun/digamma_diff.hpp>
 #include <stan/math/prim/fun/dot_product.hpp>
-#include <stan/math/prim/fun/lgamma.hpp>
+#include <stan/math/prim/fun/lbeta.hpp>
 #include <stan/math/prim/fun/log.hpp>
-#include <stan/math/prim/fun/log1p_exp.hpp>
-#include <stan/math/prim/fun/lmultiply.hpp>
-#include <stan/math/prim/fun/scalar_seq_view.hpp>
+#include <stan/math/prim/fun/log1p.hpp>
+#include <stan/math/prim/fun/promote_scalar.hpp>
 #include <stan/math/prim/fun/size.hpp>
 #include <stan/math/prim/fun/sum.hpp>
 #include <stan/math/prim/fun/to_ref.hpp>
@@ -134,7 +133,9 @@ neg_binomial_2_log_glm_lpmf(const T_y& y, const T_x& x, const T_alpha& alpha,
   const auto& x_val = to_ref_if<is_autodiff_v<T_beta>>(value_of(x_ref));
 
   const auto& y_arr = as_array_or_scalar(y_val_vec);
-  const auto& phi_arr = as_array_or_scalar(phi_val_vec);
+  // The log of an integer array would be truncated
+  const auto& phi_arr = promote_scalar<partials_return_t<T_precision>>(
+      as_array_or_scalar(phi_val_vec));
 
   Array<T_partials_return, Dynamic, 1> theta(N_instances);
   if constexpr (T_x_rows == 1) {
@@ -146,53 +147,51 @@ neg_binomial_2_log_glm_lpmf(const T_y& y, const T_x& x, const T_alpha& alpha,
   }
   check_finite(function, "Matrix of independent variables", theta);
   T_precision_val log_phi = log(phi_arr);
-  Array<T_partials_return, Dynamic, 1> logsumexp_theta_logphi
-      = (theta > log_phi)
-            .select(theta + log1p_exp(log_phi - theta),
-                    log_phi + log1p_exp(theta - log_phi));
+  Array<T_partials_return, Dynamic, 1> theta_minus_log_phi = theta - log_phi;
+  Array<T_partials_return, Dynamic, 1> exp_neg_abs_diff
+      = (theta_minus_log_phi > 0)
+            .select(-theta_minus_log_phi, theta_minus_log_phi)
+            .exp();
+  Array<T_partials_return, Dynamic, 1> log1p_exp_neg_abs_diff
+      = log1p(exp_neg_abs_diff);
+  // log1p(mu / phi) with mu = exp(theta)
+  Array<T_partials_return, Dynamic, 1> log1p_mu_over_phi
+      = (theta_minus_log_phi > 0)
+            .select(theta_minus_log_phi + log1p_exp_neg_abs_diff,
+                    log1p_exp_neg_abs_diff);
 
   T_sum_val y_plus_phi = y_arr + phi_arr;
 
-  // Compute the log-density.
-  T_partials_return logp(0);
-  if constexpr (include_summand<propto>::value) {
-    if constexpr (is_vector<T_y>::value) {
-      logp -= sum(lgamma(y_arr + 1.0));
-    } else {
-      logp -= sum(lgamma(y_arr + 1.0)) * N_instances;
-    }
-  }
-  if constexpr (include_summand<propto, T_precision>::value) {
-    if constexpr (is_vector<T_precision>::value) {
-      scalar_seq_view<decltype(phi_val_vec)> phi_vec(phi_val_vec);
-      for (size_t n = 0; n < N_instances; ++n) {
-        logp += lmultiply(phi_vec[n], phi_vec[n]) - lgamma(phi_vec[n]);
-      }
-    } else {
-      logp += N_instances * (lmultiply(phi_val, phi_val) - lgamma(phi_val));
-    }
-  }
-  logp -= sum(y_plus_phi * logsumexp_theta_logphi);
-
-  if constexpr (include_summand<propto, T_x, T_alpha, T_beta>::value) {
-    logp += sum(y_arr * theta);
-  }
+  // Compute the log-density as lchoose(y + phi - 1, y) - y log1p(phi / mu)
+  // - phi log1p(mu / phi), which does not cancel for large phi.
+  T_partials_return logp
+      = -sum(y_arr
+                 * (theta_minus_log_phi > 0)
+                       .select(log1p_exp_neg_abs_diff,
+                               log1p_exp_neg_abs_diff - theta_minus_log_phi)
+             + phi_arr * log1p_mu_over_phi);
   if constexpr (include_summand<propto, T_precision>::value) {
     if constexpr (is_vector<T_y>::value || is_vector<T_precision>::value) {
-      logp += sum(lgamma(y_plus_phi));
+      logp -= sum(lbeta(phi_arr, y_arr + 1.0) + log(y_plus_phi));
     } else {
-      logp += sum(lgamma(y_plus_phi)) * N_instances;
+      logp -= N_instances * (lbeta(phi_arr, y_arr + 1.0) + log(y_plus_phi));
     }
+  }
+  if constexpr (!include_summand<propto, T_x, T_alpha, T_beta>::value) {
+    logp -= sum(y_arr * theta);
   }
 
   // Compute the necessary derivatives.
   auto ops_partials
       = make_partials_propagator(x_ref, alpha_ref, beta_ref, phi_ref);
   if constexpr (is_any_autodiff_v<T_x, T_beta, T_alpha, T_precision>) {
-    Array<T_partials_return, Dynamic, 1> theta_exp = theta.exp();
+    // mu / (mu + phi) without mu itself, which overflows for theta > 709
+    Array<T_partials_return, Dynamic, 1> mu_over_mu_plus_phi
+        = (theta_minus_log_phi > 0).select(1.0, exp_neg_abs_diff)
+          / (1.0 + exp_neg_abs_diff);
     if constexpr (is_any_autodiff_v<T_x, T_beta, T_alpha>) {
       Matrix<T_partials_return, Dynamic, 1> theta_derivative
-          = y_arr - theta_exp * y_plus_phi / (theta_exp + phi_arr);
+          = y_arr - y_plus_phi * mu_over_mu_plus_phi;
       if constexpr (is_autodiff_v<T_beta>) {
         if constexpr (T_x_rows == 1) {
           edge<2>(ops_partials).partials_ = theta_derivative.sum() * x_val;
@@ -222,16 +221,17 @@ neg_binomial_2_log_glm_lpmf(const T_y& y, const T_x& x, const T_alpha& alpha,
       }
     }
     if constexpr (is_autodiff_v<T_precision>) {
+      Array<T_partials_return, Dynamic, 1> phi_over_mu_plus_phi
+          = (theta_minus_log_phi > 0).select(exp_neg_abs_diff, 1.0)
+            / (1.0 + exp_neg_abs_diff);
       if constexpr (is_vector<T_precision>::value) {
         edge<3>(ops_partials).partials_
-            = 1 - y_plus_phi / (theta_exp + phi_arr) + log_phi
-              - logsumexp_theta_logphi + digamma(y_plus_phi) - digamma(phi_arr);
+            = mu_over_mu_plus_phi - phi_over_mu_plus_phi * y_arr / phi_arr
+              - log1p_mu_over_phi + digamma_diff(phi_arr, y_arr);
       } else {
         partials<3>(ops_partials)[0]
-            = N_instances
-              + sum(-y_plus_phi / (theta_exp + phi_arr) + log_phi
-                    - logsumexp_theta_logphi + digamma(y_plus_phi)
-                    - digamma(phi_arr));
+            = sum(mu_over_mu_plus_phi - phi_over_mu_plus_phi * y_arr / phi_arr
+                  - log1p_mu_over_phi + digamma_diff(phi_arr, y_arr));
       }
     }
   }

@@ -3,6 +3,9 @@
 #include <stan/math.hpp>
 #include <gtest/gtest.h>
 #include <test/unit/math/opencl/util.hpp>
+#include <test/unit/math/rev/prob/neg_binomial_2_reference.hpp>
+#include <test/unit/util.hpp>
+#include <string>
 #include <vector>
 
 using Eigen::Array;
@@ -113,6 +116,19 @@ TEST(ProbDistributionsNegBinomial2LogGLM, error_checking) {
   EXPECT_THROW(stan::math::neg_binomial_2_log_glm_lpmf(y_cl, x_cl, alpha_cl,
                                                        beta_cl, phi_value2_cl),
                std::domain_error);
+
+  const std::string y_message = "Vector of dependent variables";
+  for (int y_scalar : {-1, -2}) {
+    EXPECT_THROW_MSG(stan::math::neg_binomial_2_log_glm_lpmf(
+                         y_scalar, x_cl, alpha_cl, beta_cl, phi1),
+                     std::domain_error, y_message);
+    EXPECT_THROW_MSG(stan::math::neg_binomial_2_log_glm_lpmf(
+                         y_scalar, x_cl, 0.3, beta_cl, phi1),
+                     std::domain_error, y_message);
+    EXPECT_THROW_MSG(stan::math::neg_binomial_2_log_glm_lpmf(
+                         y_scalar, x_cl, alpha_cl, beta_cl, phi2_cl),
+                     std::domain_error, y_message);
+  }
 }
 
 auto neg_binomial_2_log_glm_lpmf_functor
@@ -262,4 +278,60 @@ TEST(ProbDistributionsNegBinomial2LogGLM,
   stan::math::test::compare_cpu_opencl_prim_rev(
       neg_binomial_2_log_glm_lpmf_functor, y, x, alpha_vec, beta, 1.2);
 }
+
+TEST(ProbDistributionsNegBinomial2LogGLM, opencl_reference_values) {
+  using neg_binomial_2_reference_internal::neg_binomial_2_log_glm_references;
+  for (const auto& ref : neg_binomial_2_log_glm_references) {
+    const int N = ref.y.size();
+    matrix_cl<int> y_cl(ref.y);
+    matrix_cl<double> x_cl(ref.x);
+    Matrix<var, Dynamic, 1> beta(1);
+    beta << ref.beta;
+
+    // the kernel sums the partials of a scalar alpha and a scalar phi
+    var alpha = ref.alpha;
+    var phi = ref.phi;
+    var lp = stan::math::neg_binomial_2_log_glm_lpmf(
+        y_cl, x_cl, alpha, stan::math::to_matrix_cl(beta), phi);
+    lp.grad();
+    expect_reference(ref, lp.val(), alpha.adj(), beta(0).adj(), phi.adj());
+
+    stan::math::set_zero_all_adjoints();
+    Matrix<var, Dynamic, 1> alpha_vec
+        = Matrix<double, Dynamic, 1>::Constant(N, ref.alpha).cast<var>();
+    Matrix<var, Dynamic, 1> phi_vec
+        = Matrix<double, Dynamic, 1>::Constant(N, ref.phi).cast<var>();
+    var lp_vec = stan::math::neg_binomial_2_log_glm_lpmf(
+        y_cl, x_cl, stan::math::to_matrix_cl(alpha_vec),
+        stan::math::to_matrix_cl(beta), stan::math::to_matrix_cl(phi_vec));
+    lp_vec.grad();
+    expect_reference(ref, lp_vec.val(), alpha_vec.adj().sum(), beta(0).adj(),
+                     phi_vec.adj().sum());
+
+    // for scalar y and phi the lchoose term is computed on the host
+    if (N == 1) {
+      stan::math::set_zero_all_adjoints();
+      var lp_host = stan::math::neg_binomial_2_log_glm_lpmf(
+          ref.y[0], x_cl, alpha, stan::math::to_matrix_cl(beta), phi);
+      lp_host.grad();
+      expect_reference(ref, lp_host.val(), alpha.adj(), beta(0).adj(),
+                       phi.adj());
+    }
+    stan::math::recover_memory();
+  }
+}
+
+TEST(ProbDistributionsNegBinomial2LogGLM, opencl_integer_scalars_match_double) {
+  using stan::math::neg_binomial_2_log_glm_lpmf;
+  matrix_cl<int> y_cl(vector<int>{3, 0, 7});
+  Matrix<double, Dynamic, Dynamic> x(3, 1);
+  x << -1, 0, 1;
+  matrix_cl<double> x_cl(x);
+  Matrix<double, Dynamic, 1> beta(1);
+  beta << 0.4;
+  matrix_cl<double> beta_cl(beta);
+  EXPECT_DOUBLE_EQ(neg_binomial_2_log_glm_lpmf(y_cl, x_cl, 1, beta_cl, 5),
+                   neg_binomial_2_log_glm_lpmf(y_cl, x_cl, 1.0, beta_cl, 5.0));
+}
+
 #endif
