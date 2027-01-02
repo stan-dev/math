@@ -2,66 +2,26 @@
 #define STAN_MATH_PRIM_PROB_POISSON_LCCDF_HPP
 
 #include <stan/math/prim/meta.hpp>
-#include <stan/math/prim/err.hpp>
-#include <stan/math/prim/fun/as_column_vector_or_scalar.hpp>
-#include <stan/math/prim/fun/as_array_or_scalar.hpp>
-#include <stan/math/prim/fun/as_value_column_array_or_scalar.hpp>
-#include <stan/math/prim/fun/constants.hpp>
-#include <stan/math/prim/fun/exp.hpp>
-#include <stan/math/prim/fun/gamma_p.hpp>
-#include <stan/math/prim/fun/lgamma.hpp>
-#include <stan/math/prim/fun/log.hpp>
-#include <stan/math/prim/fun/max_size.hpp>
-#include <stan/math/prim/fun/promote_scalar.hpp>
-#include <stan/math/prim/fun/size.hpp>
-#include <stan/math/prim/fun/size_zero.hpp>
-#include <stan/math/prim/fun/to_ref.hpp>
-#include <stan/math/prim/fun/value_of.hpp>
-#include <stan/math/prim/functor/partials_propagator.hpp>
-#include <cmath>
-#include <limits>
+#include <stan/math/prim/prob/poisson_lcdf.hpp>
 
 namespace stan {
 namespace math {
 
+/** \ingroup prob_dists
+ * The log complementary cumulative distribution function of the Poisson
+ * distribution. It is finite where the probability underflows.
+ *
+ * @tparam T_n type of n
+ * @tparam T_rate type of lambda
+ * @param n random variable
+ * @param lambda rate parameter
+ * @return log probability, or sum of log probabilities for containers
+ * @throw std::domain_error if lambda is negative
+ * @throw std::invalid_argument if container sizes mismatch
+ */
 template <typename T_n, typename T_rate>
 inline return_type_t<T_rate> poisson_lccdf(const T_n& n, const T_rate& lambda) {
-  using T_partials_return = partials_return_t<T_n, T_rate>;
-  using T_n_ref = ref_type_if_not_constant_t<T_n>;
-  using T_lambda_ref = ref_type_if_not_constant_t<T_rate>;
-  static constexpr const char* function = "poisson_lccdf";
-  check_consistent_sizes(function, "Random variable", n, "Rate parameter",
-                         lambda);
-
-  T_n_ref n_ref = n;
-  T_lambda_ref lambda_ref = lambda;
-
-  decltype(auto) n_val = to_ref(as_value_column_array_or_scalar(n_ref));
-  decltype(auto) lambda_val
-      = to_ref(as_value_column_array_or_scalar(lambda_ref));
-
-  check_nonnegative(function, "Rate parameter", lambda_val);
-
-  if (size_zero(n, lambda)) {
-    return 0;
-  }
-
-  auto ops_partials = make_partials_propagator(lambda_ref);
-
-  if (sum(promote_scalar<int>(n_val < 0))) {
-    return ops_partials.build(0.0);
-  }
-
-  const auto& log_Pi
-      = to_ref_if<is_autodiff_v<T_rate>>(log(gamma_p(n_val + 1.0, lambda_val)));
-  T_partials_return P = sum(log_Pi);
-
-  if constexpr (is_autodiff_v<T_rate>) {
-    partials<0>(ops_partials) = exp(n_val * log(lambda_val) - lambda_val
-                                    - lgamma(n_val + 1.0) - log_Pi);
-  }
-
-  return ops_partials.build(P);
+  return internal::poisson_lcdf_impl<true>("poisson_lccdf", n, lambda);
 }
 
 }  // namespace math
