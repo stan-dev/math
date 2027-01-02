@@ -92,11 +92,9 @@ inline auto wiener_prob_derivative_term(const T_a& a, const T_v& v,
 }
 
 /**
- * Whether the large-time series of the wiener4 ccdf, P - F, is more accurate
- * than the difference: F is at least P / 2, and a bound of the sum of the
- * absolute terms of the series is not much larger than P.
- * Neither form is accurate if (1 - w) a |v| is above about 90 and y is above
- * about 1.5 (1 - w) a / |v|.
+ * Whether to use the large-time series of the wiener4 ccdf, P - F, and not the
+ * difference: F is at least P / 2, the series needs few terms, and an estimate
+ * of the sum of its absolute terms is not much larger than P.
  *
  * @tparam T_y type of reaction time
  * @tparam T_a type of boundary separation
@@ -123,7 +121,7 @@ inline bool wiener4_use_ccdf_series(const T_y& y, const T_a& a, const T_v& v,
       = LOG_TWO + LOG_PI - 2.0 * log(a) + (1.0 - w) * a * v
         - 0.5 * (square(v) + first_rate) * y
         + log((1.0 + 1.0 / (first_rate * y)) / (square(v) + first_rate));
-  return log_cdf >= log_prob_hit_upper - LOG_TWO
+  return log_cdf >= log_prob_hit_upper - LOG_TWO && first_rate * y > 1e-3
          && log_abs_sum <= log_prob_hit_upper + 6.0;
 }
 
@@ -155,18 +153,15 @@ inline auto wiener4_log_ccdf_series(const T_y& y, const T_a& a, const T_v& v,
   using ret_t = return_type_t<T_y, T_a, T_v, T_w>;
   const auto one_m_w = 1.0 - w;
   const auto first_rate = square(pi() / a);
-  ret_t grad_bound = 0.0;
-  if constexpr (Grad) {
-    // bound of a derivative term relative to k^2 times the bound of a sum term
-    grad_bound
-        = first_rate * y / a + 2.0 / a + pi() + 2.0 * fabs(v) / first_rate;
-  }
-  const auto tolerance = 0.5 * first_rate * exp(log_err);
+  // bound of a derivative term relative to k^2 times the bound of a sum term
+  const auto grad_bound
+      = first_rate * y / a + 2.0 / a + pi() + 2.0 * fabs(v) / first_rate;
+  const auto tolerance = first_rate * exp(log_err);
   ret_t sum = 0.0;
   ret_t sum_a = 0.0;
   ret_t sum_w = 0.0;
   ret_t sum_v = 0.0;
-  for (int k = 1; k <= 100000; ++k) {
+  for (int k = 1; k <= 2000; ++k) {
     const double k_pi = k * pi();
     const auto rate = square(k_pi / a);
     const auto denominator = square(v) + rate;
@@ -175,20 +170,20 @@ inline auto wiener4_log_ccdf_series(const T_y& y, const T_a& a, const T_v& v,
     const auto weight = k * decay / denominator;
     const auto term = weight * sin(k_pi * one_m_w);
     sum += term;
-    ret_t tail_factor = 1.0 / (k + 1);
     if constexpr (Grad) {
-      tail_factor = (k + 1) * grad_bound;
       sum_a += term * rate * (y + 2.0 / denominator) / a;
       sum_w -= weight * k_pi * cos(k_pi * one_m_w);
       sum_v -= term * 2.0 * v / denominator;
     }
+    // the next terms decrease at least by the factor next_ratio
     const auto next_ratio = exp(-(k + 0.5) * first_rate * y);
-    if (next_ratio < 0.25
-        && decay * next_ratio * tail_factor <= tolerance * fabs(sum)) {
+    const auto tail_factor = Grad ? (k + 1) * grad_bound : 1.0 / (k + 1);
+    if (decay * next_ratio * tail_factor
+        <= tolerance * square(1.0 - next_ratio) * fabs(sum)) {
       break;
     }
   }
-  if (!(sum > 0)) {
+  if (sum <= 0) {
     return std::array<ret_t, 4>{NEGATIVE_INFTY, 0.0, 0.0, 0.0};
   }
   return std::array<ret_t, 4>{
@@ -225,8 +220,9 @@ inline auto wiener4_ccdf(const T_y& y, const T_a& a, const T_v& v, const T_w& w,
     return ret_t(exp(wiener4_log_ccdf_series<false>(y, a, v, w, log_err)[0]));
   }
   // F can be above P by rounding
-  return ret_t(
-      exp(log_diff_exp(log_prob_hit_upper, fmin(log_cdf, log_prob_hit_upper))));
+  return log_cdf > log_prob_hit_upper
+             ? ret_t(0.0)
+             : ret_t(exp(log_diff_exp(log_prob_hit_upper, log_cdf)));
 }
 
 /**
@@ -455,7 +451,7 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
         = internal::wiener4_distribution<GradientCalc::OFF>(
             y_diff, a_value, v_value, w_value,
             log_error_absolute + fmin(0.0, fmax(log_prob_hit_upper, -1e3)));
-    // P - F loses digits where F is close to P; its large-time series does not
+    // P - F loses digits where F is close to P, its series at a large drift
     const bool use_series = internal::wiener4_use_ccdf_series(
         y_diff, a_value, v_value, w_value, log_cdf, log_prob_hit_upper);
     constexpr bool grad_series = !is_constant_all<T_a, T_w, T_v>::value;
@@ -466,8 +462,10 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
           y_diff, a_value, v_value, w_value, log_error_absolute);
       log_ccdf_single_value = series[0];
     } else {
-      log_ccdf_single_value
-          = log_diff_exp(log_prob_hit_upper, fmin(log_cdf, log_prob_hit_upper));
+      // F can be above P by rounding
+      log_ccdf_single_value = log_cdf > log_prob_hit_upper
+                                  ? T_partials_return(NEGATIVE_INFTY)
+                                  : log_diff_exp(log_prob_hit_upper, log_cdf);
     }
     const T_partials_return cdf = exp(log_cdf);
     const T_partials_return ccdf = exp(log_ccdf_single_value);
