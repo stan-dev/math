@@ -2,146 +2,33 @@
 #define STAN_MATH_PRIM_PROB_INV_GAMMA_CDF_HPP
 
 #include <stan/math/prim/meta.hpp>
-#include <stan/math/prim/err.hpp>
-#include <stan/math/prim/fun/constants.hpp>
-#include <stan/math/prim/fun/digamma.hpp>
 #include <stan/math/prim/fun/exp.hpp>
-#include <stan/math/prim/fun/gamma_q.hpp>
-#include <stan/math/prim/fun/grad_reg_inc_gamma.hpp>
-#include <stan/math/prim/fun/max_size.hpp>
-#include <stan/math/prim/fun/scalar_seq_view.hpp>
-#include <stan/math/prim/fun/size.hpp>
-#include <stan/math/prim/fun/size_zero.hpp>
-#include <stan/math/prim/fun/tgamma.hpp>
-#include <stan/math/prim/fun/value_of.hpp>
-#include <stan/math/prim/functor/partials_propagator.hpp>
-#include <cmath>
+#include <stan/math/prim/prob/gamma_lcdf.hpp>
 
 namespace stan {
 namespace math {
 
 /** \ingroup prob_dists
- * The CDF of an inverse gamma density for y with the specified
- * shape and scale parameters. y, shape, and scale parameters must
- * be greater than 0.
+ * The cumulative distribution function of the inverse gamma distribution.
  *
- * @tparam T_y type of scalar
- * @tparam T_shape type of shape
- * @tparam T_scale type of scale
- * @param y A scalar variable.
- * @param alpha Shape parameter.
- * @param beta Scale parameter.
- * @throw std::domain_error if alpha is not greater than 0.
- * @throw std::domain_error if beta is not greater than 0.
- * @throw std::domain_error if y is not greater than 0.
+ * @tparam T_y type of y
+ * @tparam T_shape type of alpha
+ * @tparam T_scale type of beta
+ * @param y random variable
+ * @param alpha shape parameter
+ * @param beta scale parameter
+ * @return probability, or product of probabilities for containers
+ * @throw std::domain_error if alpha or beta is not positive and finite, or y
+ * is negative
+ * @throw std::invalid_argument if container sizes mismatch
  */
-
 template <typename T_y, typename T_shape, typename T_scale>
 inline return_type_t<T_y, T_shape, T_scale> inv_gamma_cdf(const T_y& y,
                                                           const T_shape& alpha,
                                                           const T_scale& beta) {
-  using T_partials_return = partials_return_t<T_y, T_shape, T_scale>;
-  using T_y_ref = ref_type_t<T_y>;
-  using T_alpha_ref = ref_type_t<T_shape>;
-  using T_beta_ref = ref_type_t<T_scale>;
-  using std::exp;
-  using std::pow;
-  static constexpr const char* function = "inv_gamma_cdf";
-  check_consistent_sizes(function, "Random variable", y, "Shape parameter",
-                         alpha, "Scale Parameter", beta);
-
-  T_y_ref y_ref = y;
-  T_alpha_ref alpha_ref = alpha;
-  T_beta_ref beta_ref = beta;
-
-  check_positive_finite(function, "Shape parameter", alpha_ref);
-  check_positive_finite(function, "Scale parameter", beta_ref);
-  check_nonnegative(function, "Random variable", y_ref);
-
-  if (size_zero(y, alpha, beta)) {
-    return 1.0;
-  }
-
-  T_partials_return P(1.0);
-  auto ops_partials = make_partials_propagator(y_ref, alpha_ref, beta_ref);
-
-  scalar_seq_view<T_y_ref> y_vec(y_ref);
-  scalar_seq_view<T_alpha_ref> alpha_vec(alpha_ref);
-  scalar_seq_view<T_beta_ref> beta_vec(beta_ref);
-  size_t N = max_size(y, alpha, beta);
-
-  // Explicit return for extreme values
-  // The gradients are technically ill-defined, but treated as zero
-  for (size_t i = 0; i < stan::math::size(y); i++) {
-    if (y_vec.val(i) == 0) {
-      return ops_partials.build(0.0);
-    }
-  }
-
-  VectorBuilder<is_autodiff_v<T_shape>, T_partials_return, T_shape> gamma_vec(
-      math::size(alpha));
-  VectorBuilder<is_autodiff_v<T_shape>, T_partials_return, T_shape> digamma_vec(
-      math::size(alpha));
-
-  if constexpr (is_autodiff_v<T_shape>) {
-    for (size_t i = 0; i < stan::math::size(alpha); i++) {
-      const T_partials_return alpha_dbl = alpha_vec.val(i);
-      gamma_vec[i] = tgamma(alpha_dbl);
-      digamma_vec[i] = digamma(alpha_dbl);
-    }
-  }
-
-  for (size_t n = 0; n < N; n++) {
-    // Explicit results for extreme values
-    // The gradients are technically ill-defined, but treated as zero
-    if (y_vec.val(n) == INFTY) {
-      continue;
-    }
-
-    const T_partials_return y_dbl = y_vec.val(n);
-    const T_partials_return y_inv_dbl = 1.0 / y_dbl;
-    const T_partials_return alpha_dbl = alpha_vec.val(n);
-    const T_partials_return beta_dbl = beta_vec.val(n);
-
-    const T_partials_return Pn = gamma_q(alpha_dbl, beta_dbl * y_inv_dbl);
-
-    P *= Pn;
-
-    if constexpr (is_autodiff_v<T_y>) {
-      partials<0>(ops_partials)[n] += beta_dbl * y_inv_dbl * y_inv_dbl
-                                      * exp(-beta_dbl * y_inv_dbl)
-                                      * pow(beta_dbl * y_inv_dbl, alpha_dbl - 1)
-                                      / tgamma(alpha_dbl) / Pn;
-    }
-    if constexpr (is_autodiff_v<T_shape>) {
-      partials<1>(ops_partials)[n]
-          += grad_reg_inc_gamma(alpha_dbl, beta_dbl * y_inv_dbl, gamma_vec[n],
-                                digamma_vec[n])
-             / Pn;
-    }
-    if constexpr (is_autodiff_v<T_scale>) {
-      partials<2>(ops_partials)[n] += -y_inv_dbl * exp(-beta_dbl * y_inv_dbl)
-                                      * pow(beta_dbl * y_inv_dbl, alpha_dbl - 1)
-                                      / tgamma(alpha_dbl) / Pn;
-    }
-  }
-
-  if constexpr (is_autodiff_v<T_y>) {
-    for (size_t n = 0; n < stan::math::size(y); ++n) {
-      partials<0>(ops_partials)[n] *= P;
-    }
-  }
-  if constexpr (is_autodiff_v<T_shape>) {
-    for (size_t n = 0; n < stan::math::size(alpha); ++n) {
-      partials<1>(ops_partials)[n] *= P;
-    }
-  }
-  if constexpr (is_autodiff_v<T_scale>) {
-    for (size_t n = 0; n < stan::math::size(beta); ++n) {
-      partials<2>(ops_partials)[n] *= P;
-    }
-  }
-  return ops_partials.build(P);
+  return exp(internal::gamma_lcdf_impl<true, internal::gamma_arg::quotient>(
+      "inv_gamma_cdf", "Shape parameter", "Scale parameter", y, alpha, beta,
+      1.0));
 }
 
 }  // namespace math
