@@ -21,8 +21,7 @@ namespace math {
  * @return Probability random sample is less than or equal to argument.
  */
 inline double Phi_approx(double x) {
-  using std::pow;
-  return inv_logit(0.07056 * pow(x, 3.0) + 1.5976 * x);
+  return inv_logit(0.07056 * x * (x * x) + 1.5976 * x);
 }
 
 /**
