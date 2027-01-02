@@ -3,8 +3,6 @@
 
 #include <stan/math/rev/meta.hpp>
 #include <stan/math/rev/core.hpp>
-#include <stan/math/rev/fun/digamma.hpp>
-#include <stan/math/rev/fun/tgamma.hpp>
 #include <stan/math/prim/fun/grad_reg_inc_gamma.hpp>
 #include <stan/math/prim/fun/gamma_q.hpp>
 
@@ -19,9 +17,7 @@ class gamma_q_vv_vari : public op_vv_vari {
   gamma_q_vv_vari(vari* avi, vari* bvi)
       : op_vv_vari(gamma_q(avi->val_, bvi->val_), avi, bvi) {}
   void chain() {
-    avi_->adj_ += adj_
-                  * grad_reg_inc_gamma(avi_->val_, bvi_->val_,
-                                       tgamma(avi_->val_), digamma(avi_->val_));
+    avi_->adj_ += adj_ * grad_reg_inc_gamma(avi_->val_, bvi_->val_, 0.0, 0.0);
     bvi_->adj_
         -= adj_ * boost::math::gamma_p_derivative(avi_->val_, bvi_->val_);
   }
@@ -32,9 +28,7 @@ class gamma_q_vd_vari : public op_vd_vari {
   gamma_q_vd_vari(vari* avi, double b)
       : op_vd_vari(gamma_q(avi->val_, b), avi, b) {}
   void chain() {
-    avi_->adj_ += adj_
-                  * grad_reg_inc_gamma(avi_->val_, bd_, tgamma(avi_->val_),
-                                       digamma(avi_->val_));
+    avi_->adj_ += adj_ * grad_reg_inc_gamma(avi_->val_, bd_, 0.0, 0.0);
   }
 };
 
