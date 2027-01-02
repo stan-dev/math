@@ -7,6 +7,8 @@
 #include <stan/math/prim/fun/constants.hpp>
 #include <stan/math/prim/fun/elt_divide.hpp>
 #include <stan/math/prim/fun/elt_multiply.hpp>
+#include <stan/math/prim/fun/select.hpp>
+#include <stan/math/prim/prob/student_t_lpdf.hpp>
 #include <stan/math/opencl/kernel_generator.hpp>
 #include <stan/math/prim/functor/partials_propagator.hpp>
 
@@ -98,10 +100,24 @@ inline return_type_t<T_y_cl, T_dof_cl, T_loc_cl, T_scale_cl> student_t_lpdf(
   auto square_y_scaled_over_nu = elt_divide(square_y_scaled, nu_val);
   auto log1p_val = log1p(square_y_scaled_over_nu);
 
+  const auto& coeffs = internal::student_t_series_coeffs;
+  auto nu_is_small = nu_val < internal::student_t_series_min_nu;
+  auto two_over_nu = elt_divide(2.0, nu_val);
+  auto two_over_nu_sq = elt_multiply(two_over_nu, two_over_nu);
+  auto constant_series_3 = coeffs[3] + coeffs[4] * two_over_nu_sq;
+  auto constant_series_2
+      = coeffs[2] + elt_multiply(two_over_nu_sq, constant_series_3);
+  auto constant_series_1
+      = coeffs[1] + elt_multiply(two_over_nu_sq, constant_series_2);
+  auto constant_series_0
+      = coeffs[0] + elt_multiply(two_over_nu_sq, constant_series_1);
+  auto nu_constant = select(
+      nu_is_small, lgamma(half_nu + 0.5) - lgamma(half_nu) - 0.5 * log(nu_val),
+      elt_multiply(two_over_nu, constant_series_0) - 0.5 * LOG_TWO);
+
   auto logp1 = -elt_multiply((half_nu + 0.5), log1p_val);
   auto logp2 = static_select<include_summand<propto, T_dof_cl>::value>(
-      logp1 + lgamma(half_nu + 0.5) - lgamma(half_nu) - 0.5 * log(nu_val),
-      logp1);
+      logp1 + nu_constant, logp1);
   auto logp_expr
       = colwise_sum(static_select<include_summand<propto, T_scale_cl>::value>(
           logp2 - log(sigma_val), logp2));
@@ -114,9 +130,19 @@ inline return_type_t<T_y_cl, T_dof_cl, T_loc_cl, T_scale_cl> student_t_lpdf(
   auto rep_deriv = elt_divide(elt_multiply(nu_val + 1, square_y_scaled_over_nu),
                               1 + square_y_scaled_over_nu)
                    - 1;
-  auto nu_deriv = 0.5
-                  * (digamma(half_nu + 0.5) - digamma(half_nu) - log1p_val
-                     + elt_divide(rep_deriv, nu_val));
+  auto digamma_series_3 = -7.0 * coeffs[3] - 9.0 * coeffs[4] * two_over_nu_sq;
+  auto digamma_series_2
+      = -5.0 * coeffs[2] + elt_multiply(two_over_nu_sq, digamma_series_3);
+  auto digamma_series_1
+      = -3.0 * coeffs[1] + elt_multiply(two_over_nu_sq, digamma_series_2);
+  auto digamma_series_0
+      = -coeffs[0] + elt_multiply(two_over_nu_sq, digamma_series_1);
+  auto digamma_half_nu_diff = select(
+      nu_is_small, digamma(half_nu + 0.5) - digamma(half_nu),
+      0.5 * two_over_nu + elt_multiply(two_over_nu_sq, digamma_series_0));
+  auto nu_deriv
+      = 0.5
+        * (digamma_half_nu_diff - log1p_val + elt_divide(rep_deriv, nu_val));
   auto sigma_deriv = elt_divide(rep_deriv, sigma_val);
 
   matrix_cl<double> logp_cl;
