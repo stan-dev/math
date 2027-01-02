@@ -3,7 +3,6 @@
 
 #include <stan/math/rev/meta.hpp>
 #include <stan/math/rev/core.hpp>
-#include <stan/math/rev/fun/digamma.hpp>
 #include <stan/math/prim/fun/lbeta.hpp>
 
 namespace stan {
@@ -15,10 +14,8 @@ class lbeta_vv_vari : public op_vv_vari {
   lbeta_vv_vari(vari* avi, vari* bvi)
       : op_vv_vari(lbeta(avi->val_, bvi->val_), avi, bvi) {}
   void chain() {
-    const double digamma_ab = digamma(avi_->val_ + bvi_->val_);
-    avi_->adj_ += adj_ * (digamma(avi_->val_) - digamma_ab);
-
-    bvi_->adj_ += adj_ * (digamma(bvi_->val_) - digamma_ab);
+    avi_->adj_ += adj_ * lbeta_partial(avi_->val_, bvi_->val_);
+    bvi_->adj_ += adj_ * lbeta_partial(bvi_->val_, avi_->val_);
   }
 };
 
@@ -26,18 +23,14 @@ class lbeta_vd_vari : public op_vd_vari {
  public:
   lbeta_vd_vari(vari* avi, double b)
       : op_vd_vari(lbeta(avi->val_, b), avi, b) {}
-  void chain() {
-    avi_->adj_ += adj_ * (digamma(avi_->val_) - digamma(avi_->val_ + bd_));
-  }
+  void chain() { avi_->adj_ += adj_ * lbeta_partial(avi_->val_, bd_); }
 };
 
 class lbeta_dv_vari : public op_dv_vari {
  public:
   lbeta_dv_vari(double a, vari* bvi)
       : op_dv_vari(lbeta(a, bvi->val_), a, bvi) {}
-  void chain() {
-    bvi_->adj_ += adj_ * (digamma(bvi_->val_) - digamma(ad_ + bvi_->val_));
-  }
+  void chain() { bvi_->adj_ += adj_ * lbeta_partial(bvi_->val_, ad_); }
 };
 }  // namespace internal
 

@@ -4,6 +4,8 @@
 #include <stan/math/prim/meta.hpp>
 #include <stan/math/prim/err.hpp>
 #include <stan/math/prim/fun/constants.hpp>
+#include <stan/math/prim/fun/digamma.hpp>
+#include <stan/math/prim/fun/digamma_diff.hpp>
 #include <stan/math/prim/fun/is_any_nan.hpp>
 #include <stan/math/prim/fun/is_inf.hpp>
 #include <stan/math/prim/fun/lgamma.hpp>
@@ -135,6 +137,28 @@ inline auto lbeta(T1&& a, T2&& b) {
       },
       std::forward<T1>(a), std::forward<T2>(b));
 }
+
+namespace internal {
+/**
+ * Return the partial derivative of lbeta(x, y) in x,
+ * digamma(x) - digamma(x + y).
+ *
+ * @tparam T1 type of first value
+ * @tparam T2 type of second value
+ * @param x value that the derivative is with respect to
+ * @param y other value
+ * @return partial derivative of lbeta(x, y) in x
+ */
+template <typename T1, typename T2>
+inline return_type_t<T1, T2> lbeta_partial(const T1& x, const T2& y) {
+  // For x < 10 the plain difference is faster, with an absolute error of a few
+  // eps times the size of the digamma values
+  if (x < 10.0) {
+    return digamma(x) - digamma(x + y);
+  }
+  return -digamma_diff(x, y);
+}
+}  // namespace internal
 
 }  // namespace math
 }  // namespace stan
