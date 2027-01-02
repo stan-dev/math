@@ -39,7 +39,7 @@ constexpr double lgamma_stirling_diff_useful = 10;
  * @param x value
  * @return Difference between lgamma(x) and its Stirling approximation.
  */
-template <typename T>
+template <typename T, require_stan_scalar_t<T>* = nullptr>
 inline return_type_t<T> lgamma_stirling_diff(const T x) {
   using T_ret = return_type_t<T>;
 
