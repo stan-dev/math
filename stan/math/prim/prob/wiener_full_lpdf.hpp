@@ -26,20 +26,21 @@ namespace internal {
  * @param w The relative starting point
  * @param sv The inter-trial variability of the drift rate
  * @param sw The inter-trial variability of the relative starting point
- * @param log_error The log error tolerance
- * @return Gradient with respect to sw
+ * @param log_error The log error tolerance, relative to exp(log_shift)
+ * @param log_shift The result on the natural scale is divided by exp(log_shift)
+ * @return Gradient with respect to sw, scaled by exp(-log_shift)
  */
 template <typename T_y, typename T_a, typename T_v, typename T_w, typename T_sv,
           typename T_sw, typename T_err>
 inline auto wiener7_grad_sw(const T_y& y, const T_a& a, const T_v& v,
                             const T_w& w, const T_sv& sv, const T_sw& sw,
-                            T_err log_error) {
+                            T_err log_error, double log_shift) {
   auto low = w - sw / 2.0;
-  const auto lower_value
-      = wiener5_density<GradientCalc::ON>(y, a, v, low, sv, log_error);
+  const auto lower_value = wiener5_density<GradientCalc::ON>(
+      y, a, v, low, sv, log_error + log_shift, log_shift);
   auto high = w + sw / 2.0;
-  const auto upper_value
-      = wiener5_density<GradientCalc::ON>(y, a, v, high, sv, log_error);
+  const auto upper_value = wiener5_density<GradientCalc::ON>(
+      y, a, v, high, sv, log_error + log_shift, log_shift);
   return 0.5 * (lower_value + upper_value) / sw;
 }
 
@@ -68,7 +69,8 @@ inline auto wiener7_grad_sw(const T_y& y, const T_a& a, const T_v& v,
  * @param w The relative starting point
  * @param sv The inter-trial variability of the drift rate
  * @param sw The inter-trial variability of the relative starting point
- * @param log_error The log error tolerance
+ * @param log_error The log error tolerance, relative to exp(log_shift)
+ * @param log_shift The result on the natural scale is divided by exp(log_shift)
  * @return Functor applied to arguments
  */
 template <GradientCalc GradSW, typename F, typename T_y, typename T_a,
@@ -76,8 +78,8 @@ template <GradientCalc GradSW, typename F, typename T_y, typename T_a,
           typename T_err, std::enable_if_t<!GradSW>* = nullptr>
 inline auto conditionally_grad_sw(F&& functor, T_y&& y_diff, T_a&& a, T_v&& v,
                                   T_w&& w, T_sv&& sv, T_sw&& sw,
-                                  T_err log_error) {
-  return functor(y_diff, a, v, w, sv, log_error);
+                                  T_err log_error, double log_shift) {
+  return functor(y_diff, a, v, w, sv, log_error + log_shift, log_shift);
 }
 
 /**
@@ -105,7 +107,8 @@ inline auto conditionally_grad_sw(F&& functor, T_y&& y_diff, T_a&& a, T_v&& v,
  * @param w The relative starting point
  * @param sv The inter-trial variability of the drift rate
  * @param sw The inter-trial variability of the relative starting point
- * @param log_error The log error tolerance
+ * @param log_error The log error tolerance, relative to exp(log_shift)
+ * @param log_shift The result on the natural scale is divided by exp(log_shift)
  * @return Functor applied to arguments
  */
 template <GradientCalc GradSW, typename F, typename T_y, typename T_a,
@@ -113,9 +116,15 @@ template <GradientCalc GradSW, typename F, typename T_y, typename T_a,
           typename T_err, std::enable_if_t<GradSW>* = nullptr>
 inline auto conditionally_grad_sw(F&& functor, T_y&& y_diff, T_a&& a, T_v&& v,
                                   T_w&& w, T_sv&& sv, T_sw&& sw,
-                                  T_err log_error) {
-  return functor(y_diff, a, v, w, sv, sw, log_error);
+                                  T_err log_error, double log_shift) {
+  return functor(y_diff, a, v, w, sv, sw, log_error, log_shift);
 }
+
+/**
+ * Factor of the functor result in wiener7_integrate(). SW and ST0 give the
+ * gradients of sw and st0 by differentiation under the integral.
+ */
+enum class Wiener7Weight { NONE, SW, ST0 };
 
 /**
  * Implementation function for preparing arguments and functor to be passed
@@ -124,6 +133,8 @@ inline auto conditionally_grad_sw(F&& functor, T_y&& y_diff, T_a&& a, T_v&& v,
  *
  * @tparam GradSW Whether the gradient of sw is computed
  * @tparam GradW7 Whether the gradient of w is computed in the full model
+ * @tparam Weight Factor of the functor result: none, x_w - 0.5 (with x_w
+ * in [0.5, 1]) or -x_t, where x_w and x_t are the variables of sw and st0
  * @tparam Wiener7FunctorT Type of functor
  * @tparam T_err Type of error in hcubature
  * @tparam Targs... Types of arguments in parameter pack
@@ -134,14 +145,15 @@ inline auto conditionally_grad_sw(F&& functor, T_y&& y_diff, T_a&& a, T_v&& v,
  * @return Wiener7 density or gradient calculated by integration
  */
 template <GradientCalc GradSW, GradientCalc GradW7 = GradientCalc::OFF,
-          typename Wiener7FunctorT, typename T_err, typename... TArgs>
+          Wiener7Weight Weight = Wiener7Weight::NONE, typename Wiener7FunctorT,
+          typename T_err, typename... TArgs>
 inline auto wiener7_integrate(const Wiener7FunctorT& wiener7_functor,
                               T_err&& hcubature_err, TArgs&&... args) {
   const auto functor = [&wiener7_functor](auto&&... integration_args) {
     return hcubature(
         [&wiener7_functor](auto&& x, auto&& y, auto&& a, auto&& v, auto&& w,
                            auto&& t0, auto&& sv, auto&& sw, auto&& st0,
-                           auto&& log_error) {
+                           auto&& log_error, double log_shift = 0.0) {
           using ret_t = return_type_t<decltype(x), decltype(a), decltype(v),
                                       decltype(w), decltype(t0), decltype(sv),
                                       decltype(sw), decltype(st0),
@@ -153,8 +165,22 @@ inline auto wiener7_integrate(const Wiener7FunctorT& wiener7_functor,
             return ret_t(0.0);
           } else {
             const auto new_w = w + sw_val * (x_vec[0] - 0.5);
-            return ret_t(conditionally_grad_sw<GradSW>(
-                wiener7_functor, y - new_t0, a, v, new_w, sv, sw, log_error));
+            const auto value = conditionally_grad_sw<GradSW>(
+                wiener7_functor, y - new_t0, a, v, new_w, sv, sw, log_error,
+                log_shift);
+            if constexpr (Weight == Wiener7Weight::SW) {
+              // the integrand folded at 0.5, so that its odd part cancels
+              const auto mirror_w = w - sw_val * (x_vec[0] - 0.5);
+              return ret_t((x_vec[0] - 0.5)
+                           * (value
+                              - conditionally_grad_sw<GradSW>(
+                                  wiener7_functor, y - new_t0, a, v, mirror_w,
+                                  sv, sw, log_error, log_shift)));
+            } else if constexpr (Weight == Wiener7Weight::ST0) {
+              return ret_t(-x_vec[(sw_val != 0) ? 1 : 0] * value);
+            } else {
+              return ret_t(value);
+            }
           }
         },
         integration_args...);
@@ -230,7 +256,7 @@ inline auto wiener7_integrate(const Wiener7FunctorT& wiener7_functor,
  * @param sw The inter-trial variability of the relative starting point
  * @param st0 The inter-trial variability of the non-decision time
  * @param precision_derivatives Level of precision in estimation of partial
- derivatives
+ derivatives; the relative tolerance of the integrals is at most 1e-6
  * @return The log of the Wiener first passage time density with
  *  the specified arguments for upper boundary responses
  * @throw std::domain_error if non-decision time \c t0 is greater than reaction
@@ -283,7 +309,8 @@ inline auto wiener7_integrate(const Wiener7FunctorT& wiener7_functor,
  target += wiener_lpdf(y, a, t0, w, v, sv)
  @endcode
  *
- * To also control the precision in the estimation of the partial derivatives:
+ * To also control the precision in the estimation of the partial derivatives
+ * (values above 1e-6 do not loosen the integration):
  @code
  target += wiener_lpdf(y, a, t0, w, v, sv, sw, st0, precision);
  @endcode
@@ -435,12 +462,12 @@ inline auto wiener_lpdf(const T_y& y, const T_a& a, const T_t0& t0,
   // for precs. 1e-6, 1e-12, see Hartmann et al. (2021), Henrich et al. (2023)
   // precision for density
   const T_partials_return log_error_density = log(1e-6);
-  // precision for derivatives (controllable by user)
+  // precision for derivatives (by user, but at most 1e-6 in the integrals)
   const auto error_bound = precision_derivatives;
   const auto log_error_derivative = log(error_bound);
   const T_partials_return absolute_error_hcubature = 0.0;
-  // eps_rel(Integration)
-  const T_partials_return relative_error_hcubature = .9 * error_bound;
+  const T_partials_return relative_error_hcubature
+      = .9 * fmin(error_bound, 1e-6);  // eps_rel(Integration)
   const T_partials_return log_error_absolute = log(1e-12);
   const int maximal_evaluations_hcubature = 6000;
   T_partials_return log_density = 0.0;
@@ -480,18 +507,49 @@ inline auto wiener_lpdf(const T_y& y, const T_a& a, const T_t0& t0,
 
     T_partials_return hcubature_err
         = log_error_absolute - log_error_density + LOG_TWO + 1;
-    const auto params = std::make_tuple(y_value, a_value, v_value, w_value,
-                                        t0_value, sv_value, sw_value, st0_value,
-                                        log_error_absolute - LOG_TWO);
-    T_partials_return density
-        = internal::wiener7_integrate<GradientCalc::OFF, GradientCalc::OFF>(
-            [](auto&&... args) {
-              return internal::wiener5_density<GradientCalc::ON>(args...);
-            },
-            hcubature_err, params, dim, xmin, xmax,
-            maximal_evaluations_hcubature, absolute_error_hcubature,
-            relative_error_hcubature / 2);
-    log_density += log(density);
+    double log_shift = 0.0;
+    auto params = std::make_tuple(y_value, a_value, v_value, w_value, t0_value,
+                                  sv_value, sw_value, st0_value,
+                                  log_error_absolute - LOG_TWO, log_shift);
+    T_partials_return density = 0.0;
+    // scale the integrals by the largest density on a grid, so that they do not
+    // underflow; if both grids miss a narrow peak, do not scale
+    for (int grid_size : {2, 16, 0}) {
+      log_shift = NEGATIVE_INFTY;
+      if (grid_size > 0) {
+        for (int j = 0; j <= (sw_value != 0 ? grid_size : 0); ++j) {
+          const double w_grid
+              = value_of_rec(w_value + sw_value * (1.0 * j / grid_size - 0.5));
+          for (int k = 0; k <= (st0_value != 0 ? grid_size : 0); ++k) {
+            const double y_diff = value_of_rec(
+                y_value - t0_value - st0_value * xmax[dim - 1] * k / grid_size);
+            if (y_diff > 0) {
+              log_shift = fmax(
+                  log_shift,
+                  internal::wiener5_density<GradientCalc::OFF>(
+                      y_diff, value_of_rec(a_value), value_of_rec(v_value),
+                      w_grid, value_of_rec(sv_value), log(1e-12)));
+            }
+          }
+        }
+      }
+      if (!std::isfinite(log_shift)) {
+        log_shift = 0.0;
+      }
+      std::get<9>(params) = log_shift;
+      density
+          = internal::wiener7_integrate<GradientCalc::OFF, GradientCalc::OFF>(
+              [](auto&&... args) {
+                return internal::wiener5_density<GradientCalc::ON>(args...);
+              },
+              hcubature_err, params, dim, xmin, xmax,
+              maximal_evaluations_hcubature, absolute_error_hcubature,
+              relative_error_hcubature / 2);
+      if (density < 1e100 && (density > 1e-100 || grid_size == 16)) {
+        break;
+      }
+    }
+    log_density += log_shift + log(density);
     hcubature_err = log_error_absolute - log_error_derivative
                     + log(fabs(density)) + LOG_TWO + 1;
 
@@ -562,18 +620,34 @@ inline auto wiener_lpdf(const T_y& y, const T_a& a, const T_t0& t0,
     if constexpr (is_autodiff_v<T_sw>) {
       if (sw_value == 0) {
         partials<6>(ops_partials)[i] = 0;
+      } else if (st0_value != 0 && sw_value < 1e-3) {
+        // the end-point form below multiplies the integration error by 1 / sw
+        Eigen::Matrix<T_partials_return, -1, 1> xmin_sw = xmin;
+        xmin_sw[0] = 0.5;
+        partials<6>(ops_partials)[i]
+            = internal::wiener7_integrate<GradientCalc::OFF, GradientCalc::ON,
+                                          internal::Wiener7Weight::SW>(
+                  [](auto&&... args) {
+                    return internal::wiener5_grad_w<GradientCalc::ON>(args...);
+                  },
+                  hcubature_err, params, dim, xmin_sw, xmax,
+                  maximal_evaluations_hcubature, absolute_error_hcubature,
+                  relative_error_hcubature / 2)
+              / density;
       } else {
         if (st0_value == 0) {
           derivative = internal::estimate_with_err_check<
               6, 0, GradientCalc::OFF, GradientCalc::ON>(
               [](auto&&... args) { return internal::wiener7_grad_sw(args...); },
               hcubature_err, y_value - t0_value, a_value, v_value, w_value,
-              sv_value, sw_value, log_error_absolute - LOG_TWO);
+              sv_value, sw_value, log_error_absolute - LOG_TWO, log_shift);
         } else {
+          // integrate over the st0 variable only, within its limits
+          const Eigen::Matrix<T_partials_return, -1, 1> xmax_st0 = xmax.tail(1);
           derivative = internal::wiener7_integrate<GradientCalc::ON,
                                                    GradientCalc::OFF>(
               [](auto&&... args) { return internal::wiener7_grad_sw(args...); },
-              hcubature_err, params, 1, xmin, xmax,
+              hcubature_err, params, 1, xmin, xmax_st0,
               maximal_evaluations_hcubature, absolute_error_hcubature,
               relative_error_hcubature / 2);
         }
@@ -586,21 +660,36 @@ inline auto wiener_lpdf(const T_y& y, const T_a& a, const T_t0& t0,
         partials<7>(ops_partials)[i] = 0;
       } else if (y_value - (t0_value + st0_value) <= 0) {
         partials<7>(ops_partials)[i] = -1 / st0_value;
+      } else if (sw_value != 0 && st0_value < 1e-3) {
+        // the end-point form below multiplies the integration error by 1 / st0
+        partials<7>(ops_partials)[i]
+            = internal::wiener7_integrate<GradientCalc::OFF, GradientCalc::OFF,
+                                          internal::Wiener7Weight::ST0>(
+                  [](auto&&... args) {
+                    return internal::wiener5_grad_t<GradientCalc::ON>(args...);
+                  },
+                  hcubature_err, params, dim, xmin, xmax,
+                  maximal_evaluations_hcubature, absolute_error_hcubature,
+                  relative_error_hcubature / 2)
+              / density;
       } else {
         const T_partials_return t0_st0 = t0_value + st0_value;
         if (sw_value == 0) {
           f = internal::estimate_with_err_check<5, 0, GradientCalc::OFF,
                                                 GradientCalc::ON>(
-              [](auto&&... args) {
-                return internal::wiener5_density<GradientCalc::ON>(args...);
+              [](auto&& y, auto&& a, auto&& v, auto&& w, auto&& sv,
+                 auto&& log_error, double log_shift) {
+                return internal::wiener5_density<GradientCalc::ON>(
+                    y, a, v, w, sv, log_error + log_shift, log_shift);
               },
               log_error_derivative + log(st0_value), y_value - t0_st0, a_value,
-              v_value, w_value, sv_value, log_error_absolute - LOG_TWO);
+              v_value, w_value, sv_value, log_error_absolute - LOG_TWO,
+              log_shift);
         } else {
           const T_partials_return new_error = log_error_absolute - LOG_TWO;
           auto params_st
               = std::make_tuple(y_value, a_value, v_value, w_value, t0_st0,
-                                sv_value, sw_value, 0.0, new_error);
+                                sv_value, sw_value, 0.0, new_error, log_shift);
           f = internal::wiener7_integrate<GradientCalc::OFF, GradientCalc::OFF>(
               [](auto&&... args) {
                 return internal::wiener5_density<GradientCalc::ON>(args...);

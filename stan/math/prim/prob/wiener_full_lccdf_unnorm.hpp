@@ -71,7 +71,7 @@ inline auto wiener7_ccdf_grad_sw(const T_y& y, const T_a& a, const T_v& v,
  * @param sw The inter-trial variability of the relative starting point
  * @param st0 The inter-trial variability of the non-decision time
  * @param precision_derivatives Level of precision in estimation of partial
- * derivatives
+ * derivatives; the relative tolerance of the integrals is at most 1e-6
  *
  * @return log probability or log sum of probabilities for upper
  * boundary responses
@@ -200,7 +200,7 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
   const auto log_error_derivatives = log(error_bound);
   const T_partials_return absolute_error_hcubature = 0.0;
   const T_partials_return relative_error_hcubature
-      = .9 * error_bound;  // eps_rel(Integration)
+      = .9 * fmin(error_bound, 1e-6);  // eps_rel(Integration)
   const T_partials_return log_error_absolute = log(1e-12);
   const int maximal_evaluations_hcubature = 6000;
   T_partials_return lccdf = 0.0;
@@ -241,26 +241,30 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
       xmin[0] = -1;
       xmax[0] = 1;
     }
-    if (st0_value != 0) {
-      xmax[dim - 1] = fmin(1.0, (y_value - t0_value) / st0_value);
-    }
+    // no upper limit for st0 > y - t0: a trial that starts after y has ccdf P
 
     T_partials_return hcubature_err
         = log_error_absolute - log_error_cdf + LOG_TWO + 1;
 
-    const auto params = std::make_tuple(y_value, a_value, v_value, w_value,
-                                        t0_value, sv_value, sw_value, st0_value,
-                                        log_error_absolute - LOG_TWO);
+    auto params = std::make_tuple(y_value, a_value, v_value, w_value, t0_value,
+                                  sv_value, sw_value, st0_value,
+                                  log_error_absolute - LOG_TWO);
 
     const T_partials_return ccdf
         = internal::wiener7_integrate_cdf<GradientCalc::OFF, GradientCalc::OFF,
                                           GradientCalc::OFF, GradientCalc::OFF,
-                                          GradientCalc::OFF, GradientCalc::OFF>(
+                                          GradientCalc::OFF, GradientCalc::OFF,
+                                          GradientCalc::ON>(
             [&](auto&&... args) { return internal::wiener4_ccdf(args...); },
             hcubature_err, params, dim, xmin, xmax,
             maximal_evaluations_hcubature, absolute_error_hcubature,
             relative_error_hcubature / 2);
     lccdf += log(ccdf);
+    if (!(ccdf > 0)) {
+      // the tolerances of the gradient integrals are relative to the ccdf
+      continue;
+    }
+    std::get<8>(params) = fmax(std::get<8>(params) + log(ccdf), -700.0);
 
     hcubature_err = log_error_absolute - log_error_derivatives + log(fabs(ccdf))
                     + LOG_TWO + 1;
@@ -292,7 +296,10 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
     T_partials_return deriv;
     if constexpr (!is_constant_all<T_a>::value) {
       partials<1>(ops_partials)[i]
-          = internal::wiener7_integrate_cdf(
+          = internal::wiener7_integrate_cdf<
+                GradientCalc::OFF, GradientCalc::OFF, GradientCalc::OFF,
+                GradientCalc::OFF, GradientCalc::OFF, GradientCalc::ON,
+                GradientCalc::ON>(
                 [&](auto&&... args) {
                   return internal::wiener4_ccdf_grad_a(args...);
                 },
@@ -303,8 +310,10 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
     }
     if constexpr (!is_constant_all<T_w>::value) {
       partials<3>(ops_partials)[i]
-          = internal::wiener7_integrate_cdf<GradientCalc::OFF,
-                                            GradientCalc::ON>(
+          = internal::wiener7_integrate_cdf<
+                GradientCalc::OFF, GradientCalc::ON, GradientCalc::OFF,
+                GradientCalc::OFF, GradientCalc::OFF, GradientCalc::ON,
+                GradientCalc::ON>(
                 [&](auto&&... args) {
                   return internal::wiener4_ccdf_grad_w(args...);
                 },
@@ -315,7 +324,10 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
     }
     if constexpr (!is_constant_all<T_v>::value) {
       partials<4>(ops_partials)[i]
-          = internal::wiener7_integrate_cdf(
+          = internal::wiener7_integrate_cdf<
+                GradientCalc::OFF, GradientCalc::OFF, GradientCalc::OFF,
+                GradientCalc::OFF, GradientCalc::OFF, GradientCalc::ON,
+                GradientCalc::ON>(
                 [&](auto&&... args) {
                   return internal::wiener4_ccdf_grad_v(args...);
                 },
@@ -330,7 +342,9 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
       } else {
         partials<5>(ops_partials)[i]
             = internal::wiener7_integrate_cdf<
-                  GradientCalc::OFF, GradientCalc::OFF, GradientCalc::ON>(
+                  GradientCalc::OFF, GradientCalc::OFF, GradientCalc::ON,
+                  GradientCalc::OFF, GradientCalc::OFF, GradientCalc::ON,
+                  GradientCalc::ON>(
                   [&](auto&&... args) {
                     return internal::wiener4_ccdf_grad_v(args...);
                   },
@@ -351,11 +365,12 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
                 return internal::wiener7_ccdf_grad_sw(args...);
               },
               hcubature_err, y_value - t0_value, a_value, v_value, w_value,
-              sw_value, log_error_absolute - LOG_TWO);
+              sw_value, std::get<8>(params));
           deriv = deriv / ccdf - 1 / sw_value;
         } else {
           deriv = internal::wiener7_integrate_cdf<
                       GradientCalc::OFF, GradientCalc::OFF, GradientCalc::OFF,
+                      GradientCalc::ON, GradientCalc::OFF, GradientCalc::ON,
                       GradientCalc::ON>(
                       [&](auto&&... args) {
                         return internal::wiener4_ccdf_grad_w(args...);
@@ -371,25 +386,24 @@ inline auto wiener_lccdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
     if constexpr (!is_constant_all<T_st0>::value) {
       if (st0_value == 0) {
         partials<7>(ops_partials)[i] = 0.0;
-      } else if (y_value - (t0_value + st0_value) <= 0) {
-        partials<7>(ops_partials)[i] = -1 / st0_value;
       } else {
+        // for y - t0 - st0 <= 0, the ccdf at this end point is P
         const auto t0_st0 = t0_value + st0_value;
         if (sw_value == 0 && sv_value == 0) {
           deriv = internal::estimate_with_err_check<4, 0>(
               [](auto&&... args) { return internal::wiener4_ccdf(args...); },
               log_error_derivatives + log(st0_value), y_value - t0_st0, a_value,
-              v_value, w_value, log_error_absolute - LOG_TWO);
+              v_value, w_value, std::get<8>(params));
           deriv = deriv / st0_value / ccdf - 1 / st0_value;
         } else {
           const int dim_st = (sv_value != 0) + (sw_value != 0);
-          const auto new_error = log_error_absolute - LOG_TWO;
           const auto& params_st
               = std::make_tuple(y_value, a_value, v_value, w_value, t0_st0,
-                                sv_value, sw_value, 0.0, new_error);
+                                sv_value, sw_value, 0.0, std::get<8>(params));
           deriv = internal::wiener7_integrate_cdf<
               GradientCalc::OFF, GradientCalc::OFF, GradientCalc::OFF,
-              GradientCalc::OFF, GradientCalc::OFF, GradientCalc::OFF>(
+              GradientCalc::OFF, GradientCalc::OFF, GradientCalc::OFF,
+              GradientCalc::ON>(
               [&](auto&&... args) { return internal::wiener4_ccdf(args...); },
               hcubature_err, params_st, dim_st, xmin, xmax,
               maximal_evaluations_hcubature, absolute_error_hcubature,

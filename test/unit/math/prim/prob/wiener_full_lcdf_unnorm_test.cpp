@@ -429,3 +429,11 @@ TEST(mathPrimCorrectValues, wiener_lcdf_unnorm) {
     EXPECT_NEAR(st0.adj(), true_grad_st0[i], err_tol);
   }
 }
+
+TEST(mathPrimCorrectValues, wiener_logMill) {
+  // log(Phi(-x) / phi(x)), references from mpmath (50 digits)
+  using stan::math::internal::logMill;
+  EXPECT_NEAR(logMill(-5.0), 13.41893824655306, 1e-13);
+  EXPECT_NEAR(logMill(100.0), -4.6052701610004159, 4e-14);
+  EXPECT_NEAR(logMill(1000.0), -6.9077562789796371, 6e-14);
+}

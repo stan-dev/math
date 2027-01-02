@@ -1,6 +1,7 @@
 #ifndef STAN_MATH_PRIM_PROB_WIENER4_LCDF_UNNORM_HPP
 #define STAN_MATH_PRIM_PROB_WIENER4_LCDF_UNNORM_HPP
 
+#include <stan/math/prim/fun/erfcx.hpp>
 #include <stan/math/prim/prob/wiener5_lpdf.hpp>
 
 namespace stan {
@@ -118,14 +119,20 @@ inline auto log_probability_GradAV(const T_a& a, const T_v& v, const T_w& w) {
 }
 
 /**
- * Log of Mill's ratio for the normal distribution
+ * Log of Mill's ratio for the normal distribution, log(Phi(-x) / phi(x)).
+ * For x >= 0 it uses erfcx, because the difference of the two logs loses
+ * digits as x grows; for x < 0 erfcx can overflow.
  *
  * @param x A scalar
  * @return The natural logarithm of Mill's ratio
  */
 template <typename T_x>
 inline auto logMill(T_x&& x) {
-  return std_normal_lcdf(-x) - std_normal_lpdf(x);
+  using ret_t = return_type_t<T_x>;
+  if (x >= 0) {
+    return ret_t((LOG_SQRT_PI - HALF_LOG_TWO) + log(erfcx(x * INV_SQRT_TWO)));
+  }
+  return ret_t(std_normal_lcdf(-x) - std_normal_lpdf(x));
 }
 
 /**
@@ -306,8 +313,9 @@ inline auto wiener4_cdf_grad_a(const T_y& y, const T_a& a, const T_v& v,
       auto temp_4 = make_finite(exp(d_k_2 + logMill(x_over_sqrt_y_4)));
       auto ans_4 = temp_4 * neg_vy - sqrt_y * exp_d_k_2;
 
-      ans += (ans_1 + ans_2 + ans_3 - ans_4) * (2.0 * k + one_m_w)
-             + ans_3 * one_m_w;
+      // the terms at a (2k + 1 - w) minus the terms at a (2k + 1 + w)
+      ans += (ans_1 + ans_2) * (2.0 * k + one_m_w)
+             - (ans_3 + ans_4) * (2.0 * k + 2.0 - one_m_w);
     }
     F_k = make_finite(exp(one_m_w_a_neg_v + 0.5 * square(neg_v) * y));
     const auto summands_small_y = ans / (y * F_k);
@@ -480,11 +488,10 @@ inline auto wiener4_cdf_grad_w(const T_y& y, const T_a& a, const T_v& v,
   const auto K_large = fabs(neg_v) / a * y - wdash;
   const auto lv = log1p(square(neg_v) * y);
   const auto alphK_small = factor - LOG_TWO - lv;
-  const auto arg = fmin(exp(alphK_small), 1.0);
+  // above 0, so that K_small is finite also where K_large_value is infinite
+  const auto arg = fmin(fmax(exp(alphK_small), 1e-300), 1.0);
   const auto K_small
-      = (arg == 0)
-            ? INFTY
-            : (arg == 1) ? NEGATIVE_INFTY : -sqrt_y / a * inv_Phi(arg) - wdash;
+      = (arg == 1) ? NEGATIVE_INFTY : -sqrt_y / a * inv_Phi(arg) - wdash;
   const auto K_small_value = ceil(fmax(fmax(K_small, K_large), ret_t(1.0)));
 
   if (K_large_value > 4 * K_small_value) {
@@ -519,7 +526,8 @@ inline auto wiener4_cdf_grad_w(const T_y& y, const T_a& a, const T_v& v,
       auto temp_4 = make_finite(exp(d_k_2 + logMill(x_over_sqrt_y_4)));
       auto ans_4 = temp_4 * neg_vy - sqrt_y * exp_d_k_2;
 
-      ans += (ans_1 + ans_2 + ans_3 - ans_4) * a;
+      // a (2k + 1 - w) decreases and a (2k + 1 + w) increases with w
+      ans += (ans_1 + ans_2 + ans_3 + ans_4) * a;
     }
     F_k = make_finite(exp(one_m_w_a_neg_v + 0.5 * square(neg_v) * y));
     const auto summands_small_y = ans / (y * F_k);
@@ -681,6 +689,9 @@ inline auto wiener_lcdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
     lcdf += log_cdf;
 
     const auto new_est_err = log_cdf + log_error_derivative - LOG_FOUR;
+    // relative to the cdf, but not below the smallest double
+    const T_partials_return log_error_gradient
+        = fmax(log_error_absolute + fmin(0.0, log_cdf), -700.0);
 
     if constexpr (!is_constant_all<T_y>::value
                   || !is_constant_all<T_t0>::value) {
@@ -691,7 +702,7 @@ inline auto wiener_lcdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
                 return internal::wiener5_density<GradientCalc::ON>(args...);
               },
               new_est_err, y_value - t0_value, a_value, v_value, w_value, 0,
-              log_error_absolute);
+              log_error_gradient);
 
       if constexpr (!is_constant_all<T_y>::value) {
         partials<0>(ops_partials)[i] = deriv_y / cdf;
@@ -708,7 +719,7 @@ inline auto wiener_lcdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
                   return internal::wiener4_cdf_grad_a(args...);
                 },
                 new_est_err, y_value - t0_value, a_value, v_value, w_value, cdf,
-                log_error_absolute)
+                log_error_gradient)
             / cdf;
     }
     if constexpr (!is_constant_all<T_w>::value) {
@@ -719,13 +730,13 @@ inline auto wiener_lcdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
                   return internal::wiener4_cdf_grad_w(args...);
                 },
                 new_est_err, y_value - t0_value, a_value, v_value, w_value, cdf,
-                log_error_absolute)
+                log_error_gradient)
             / cdf;
     }
     if constexpr (!is_constant_all<T_v>::value) {
       partials<4>(ops_partials)[i]
           = internal::wiener4_cdf_grad_v(y_value - t0_value, a_value, v_value,
-                                         w_value, cdf, log_error_absolute)
+                                         w_value, cdf, log_error_gradient)
             / cdf;
     }
   }  // for loop

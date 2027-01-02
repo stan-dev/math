@@ -121,6 +121,8 @@ inline auto conditionally_grad_sw_cdf(F&& functor, T_y&& y_diff, T_a&& a,
  * integration
  *
  * @tparam GradSW Whether the wiener7 gradient function is passed
+ * @tparam Ccdf Whether the functor is a ccdf or a gradient of it, which is
+ * not 0 for a trial that starts after y
  * @tparam Wiener7FunctorT Type of functor
  * @tparam Targs... Types of arguments in parameter pack
  *
@@ -135,7 +137,8 @@ template <GradientCalc Distribution = GradientCalc::OFF,
           GradientCalc GradSW = GradientCalc::OFF,
           GradientCalc GradT = GradientCalc::OFF,
           GradientCalc Conditionally_cdf = GradientCalc::ON,
-          typename Wiener7FunctorT, typename T_err, typename... TArgs>
+          GradientCalc Ccdf = GradientCalc::OFF, typename Wiener7FunctorT,
+          typename T_err, typename... TArgs>
 inline auto wiener7_integrate_cdf(const Wiener7FunctorT& wiener7_functor,
                                   T_err&& hcubature_err, TArgs&&... args) {
   const auto functor = [&wiener7_functor](auto&&... integration_args) {
@@ -156,16 +159,24 @@ inline auto wiener7_integrate_cdf(const Wiener7FunctorT& wiener7_functor,
           const auto idx
               = (sv == 0 && sw == 0) ? 0 : (sv != 0 && sw != 0) ? 2 : 1;
           const auto new_t0 = (st0 == 0) ? t0 : t0 + st0 * x_vec[idx];
-          if (y - new_t0 <= 0) {
-            return ret_t(0.0);
-          }
-          const auto dist = GradT ? 0
-                                  : wiener4_distribution<true>(
-                                      y - new_t0, a, new_v, new_w, lerr);
           const auto temp2 = (sv == 0) ? 0
                                        : -0.5 * square(factor) - LOG_SQRT_PI
                                              - 0.5 * LOG_TWO + log1p(temp)
                                              - 2.0 * log1m(temp);
+          // the functors can return NaN at the huge drifts of weight 0
+          if (exp(temp2) == 0) {
+            return ret_t(0.0);
+          }
+          // a trial that starts after y has cdf 0 and ccdf P
+          const bool before_start = y - new_t0 <= 0;
+          if (before_start && !Ccdf) {
+            return ret_t(0.0);
+          }
+          const ret_t y_diff = before_start ? ret_t(0.0) : ret_t(y - new_t0);
+          const auto dist = (GradT || before_start)
+                                ? ret_t(0.0)
+                                : ret_t(wiener4_distribution<true>(
+                                    y_diff, a, new_v, new_w, lerr));
           const auto factor_sv = GradSV ? factor : 1;
           const auto factor_sw
               = GradSW ? ((sv == 0) ? (x_vec[0] - 0.5) : (x_vec[1] - 0.5)) : 1;
@@ -174,12 +185,12 @@ inline auto wiener7_integrate_cdf(const Wiener7FunctorT& wiener7_functor,
                     ? dist
                     : GradT
                           ? conditionally_grad_sw_cdf<Conditionally_cdf>(
-                              wiener7_functor, y - new_t0, a, v, new_w, sv, sw,
+                              wiener7_functor, y_diff, a, v, new_w, sv, sw,
                               lerr)
                           : factor_sv * factor_sw
                                 * conditionally_grad_sw_cdf<Conditionally_cdf>(
-                                    wiener7_functor, y - new_t0, a, new_v,
-                                    new_w, dist, sw, lerr);
+                                    wiener7_functor, y_diff, a, new_v, new_w,
+                                    dist, sw, lerr);
           return ret_t(integrand * exp(temp2));
         },
         integration_args...);
@@ -216,7 +227,7 @@ inline auto wiener7_integrate_cdf(const Wiener7FunctorT& wiener7_functor,
  * @param sw The inter-trial variability of the relative starting point
  * @param st0 The inter-trial variability of the non-decision time
  * @param precision_derivatives Level of precision in estimation of partial
- * derivatives
+ * derivatives; the relative tolerance of the integrals is at most 1e-6
  *
  * @return log probability or log sum of probabilities for upper
  * boundary responses
@@ -376,7 +387,7 @@ inline auto wiener_lcdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
   const auto lerror_bound = log(error_bound);
   const T_partials_return absolute_error_hcubature = 0.0;
   const T_partials_return relative_error_hcubature
-      = .9 * error_bound;  // eps_rel(Integration)
+      = .9 * fmin(error_bound, 1e-6);  // eps_rel(Integration)
   const T_partials_return log_error_absolute = log(1e-12);
   const int maximal_evaluations_hcubature = 6000;
   T_partials_return lcdf = 0.0;
@@ -424,9 +435,9 @@ inline auto wiener_lcdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
     T_partials_return hcubature_err
         = log_error_absolute - log_error_cdf + LOG_TWO + 1;
 
-    const auto params = std::make_tuple(y_value, a_value, v_value, w_value,
-                                        t0_value, sv_value, sw_value, st0_value,
-                                        log_error_absolute - LOG_TWO);
+    auto params = std::make_tuple(y_value, a_value, v_value, w_value, t0_value,
+                                  sv_value, sw_value, st0_value,
+                                  log_error_absolute - LOG_TWO);
 
     const T_partials_return cdf
         = internal::wiener7_integrate_cdf<GradientCalc::ON, GradientCalc::OFF,
@@ -439,6 +450,11 @@ inline auto wiener_lcdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
             maximal_evaluations_hcubature, absolute_error_hcubature,
             relative_error_hcubature / 2);
     lcdf += log(cdf);
+    if (!(cdf > 0)) {
+      // the tolerances of the gradient integrals are relative to the cdf
+      continue;
+    }
+    std::get<8>(params) = fmax(std::get<8>(params) + log(cdf), -700.0);
 
     hcubature_err
         = log_error_absolute - lerror_bound + log(fabs(cdf)) + LOG_TWO + 1;
@@ -528,7 +544,7 @@ inline auto wiener_lcdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
                 return internal::wiener7_cdf_grad_sw(args...);
               },
               hcubature_err, y_value - t0_value, a_value, v_value, w_value,
-              sw_value, log_error_absolute - LOG_TWO);
+              sw_value, std::get<8>(params));
           deriv = deriv / cdf - 1 / sw_value;
         } else {
           deriv = internal::wiener7_integrate_cdf<
@@ -560,14 +576,13 @@ inline auto wiener_lcdf_unnorm(const T_y& y, const T_a& a, const T_t0& t0,
                     args...);
               },
               lerror_bound + log(st0_value), y_value - t0_st0, a_value, v_value,
-              w_value, log_error_absolute - LOG_TWO);
+              w_value, std::get<8>(params));
           deriv = deriv / st0_value / cdf - 1 / st0_value;
         } else {
           const int dim_st = (sv_value != 0) + (sw_value != 0);
-          const T_partials_return new_error = log_error_absolute - LOG_TWO;
           const auto& params_st
               = std::make_tuple(y_value, a_value, v_value, w_value, t0_st0,
-                                sv_value, sw_value, 0, new_error);
+                                sv_value, sw_value, 0, std::get<8>(params));
           deriv = internal::wiener7_integrate_cdf<
               GradientCalc::OFF, GradientCalc::OFF, GradientCalc::OFF,
               GradientCalc::OFF, GradientCalc::OFF, GradientCalc::OFF>(

@@ -166,6 +166,24 @@ TEST(StanMath_hcubature_prim, test1) {
                    20000, 0.0, reqRelError_3, 0.999998);
 }
 
+TEST(StanMath_hcubature_prim, stops_after_exact_split) {
+  // after one split at 0.5, each half is exact and every error estimate is 0
+  for (int dim : {1, 2}) {
+    int n_evals = 0;
+    const auto step = [&n_evals](const auto& x) {
+      ++n_evals;
+      stan::scalar_seq_view<std::decay_t<decltype(x)>> x_vec(x);
+      return x_vec[0] > 0.5 ? 1.0 : 0.0;
+    };
+    const Eigen::VectorXd a = Eigen::VectorXd::Zero(dim);
+    const Eigen::VectorXd b = Eigen::VectorXd::Ones(dim);
+    EXPECT_NEAR(stan::math::hcubature(step, std::make_tuple(), dim, a, b, 6000,
+                                      0.0, 1e-6),
+                0.5, 1e-12);
+    EXPECT_LT(n_evals, 100);
+  }
+}
+
 TEST(StanMath_hcubature_prim, test_issue_3075) {
   // test for regressions against issue
   // https://github.com/stan-dev/math/issues/3075
