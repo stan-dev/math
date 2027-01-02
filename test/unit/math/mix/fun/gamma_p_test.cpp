@@ -1,6 +1,7 @@
 #include <test/unit/math/test_ad.hpp>
 #include <test/unit/math/expect_near_rel.hpp>
 #include <stan/math/mix.hpp>
+#include <cmath>
 #include <vector>
 
 TEST(mathMixScalFun, gammaP) {
@@ -104,4 +105,40 @@ TEST(mathMixScalFun, gammaP_vec) {
   Eigen::VectorXd in2(2);
   in2 << 0.5, 3.4;
   stan::test::expect_ad_vectorized_binary(f, in1, in2);
+}
+
+// The derivatives are about 1e-13; references from mpmath at 50 digits.
+TEST(mathMixScalFun, gammaP_rev_far_upper_tail) {
+  using stan::math::gamma_p;
+  using stan::math::var;
+  const double d_a = -4.2728631691092249555e-13;
+  const double d_z = 1.5030507939978329636e-13;
+  var a = 3.0;
+  var z = 36.0;
+  gamma_p(a, z).grad();
+  EXPECT_NEAR(d_a, a.adj(), 1e-10 * std::fabs(d_a));
+  EXPECT_NEAR(d_z, z.adj(), 1e-10 * std::fabs(d_z));
+  stan::math::set_zero_all_adjoints();
+  gamma_p(a, 36.0).grad();
+  EXPECT_NEAR(d_a, a.adj(), 1e-10 * std::fabs(d_a));
+  stan::math::set_zero_all_adjoints();
+  gamma_p(3.0, z).grad();
+  EXPECT_NEAR(d_z, z.adj(), 1e-10 * std::fabs(d_z));
+  stan::math::recover_memory();
+}
+
+TEST(mathMixScalFun, gammaP_exponential_at_zero) {
+  using stan::math::fvar;
+  using stan::math::gamma_p;
+  using stan::math::var;
+  EXPECT_FLOAT_EQ(1.0, gamma_p(1.0, fvar<double>(0.0, 1.0)).d_);
+  EXPECT_FLOAT_EQ(1.0, gamma_p(fvar<double>(1.0), fvar<double>(0.0, 1.0)).d_);
+  var a = 1.0;
+  var z = 0.0;
+  gamma_p(a, z).grad();
+  EXPECT_FLOAT_EQ(1.0, z.adj());
+  stan::math::set_zero_all_adjoints();
+  gamma_p(1.0, z).grad();
+  EXPECT_FLOAT_EQ(1.0, z.adj());
+  stan::math::recover_memory();
 }
