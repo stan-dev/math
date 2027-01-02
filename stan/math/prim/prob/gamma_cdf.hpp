@@ -25,7 +25,9 @@ namespace math {
 template <typename T_y, typename T_shape, typename T_inv_scale>
 inline return_type_t<T_y, T_shape, T_inv_scale> gamma_cdf(
     const T_y& y, const T_shape& alpha, const T_inv_scale& beta) {
-  return exp(internal::gamma_lcdf_impl<false>("gamma_cdf", y, alpha, beta));
+  return exp(internal::gamma_lcdf_impl<false, internal::gamma_arg::product>(
+      "gamma_cdf", "Shape parameter", "Inverse scale parameter", y, alpha, beta,
+      1.0));
 }
 
 }  // namespace math
