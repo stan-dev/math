@@ -573,6 +573,19 @@ TEST_F(AgradRev, ProbWienerFull_lccdf_references) {
          37.34293616467372, -14.983422215731176, -0.372273167900195, 0, 0, 0},
         1e-9,
         1e-8},
+       // as above
+       {{0.46889409548046801, 7.7714994304751883, 0.20000000000000001,
+         0.32708312342108053, 25.303522278457276, 0, 0, 0},
+        {-6.880932656375149, -145.09409112155848, 4.373923350591179,
+         145.09409112155848, -50.51432652555105, -1.740387977242811, 0, 0, 0},
+        1e-9,
+        1e-8},
+       // start near the boundary, where the series needs many terms
+       {{1e-6, 100.0, 0.0, 0.99999, 1e3, 0, 0, 0},
+        {-1.1029275898774948, -1202002.66911038, 0.013910314616485894,
+         1202002.66911038, -139103.14616549198, -0.001012973876572171, 0, 0, 0},
+        1e-9,
+        1e-8},
        // large negative drift
        {{0.3, 4.0, 0.1, 0.2, -18.0, 0, 0, 0},
         {-116.98358583935102, -56.93754609565014, -26.107713884073398,
@@ -619,7 +632,7 @@ TEST_F(AgradRev, ProbWienerFull_lccdf_references) {
 }
 
 TEST_F(AgradRev, ProbWienerFull_lcdf_lccdf_underflow) {
-  // the cdf and the ccdf are below the smallest double
+  // the values are -inf, because the integrals on the natural scale are 0
   std::vector<stan::math::var> x{60.0, 2.0, 0.1, 0.5, 5.0, 0.01};
   std::vector<stan::math::var> z{1e-6, 0.1, 0.0, 1e-4, -10.0, 0.1};
   stan::math::var lccdf = stan::math::wiener_lccdf_unnorm(
