@@ -260,6 +260,7 @@ TEST(KernelGenerator, multiple_operations_with_includes_test) {
 
 TEST_BINARY_FUNCTION(beta)
 TEST_BINARY_FUNCTION(binomial_coefficient_log)
+TEST_BINARY_FUNCTION(digamma_diff)
 TEST_BINARY_FUNCTION(fdim)
 TEST_BINARY_FUNCTION(fmax)
 TEST_BINARY_FUNCTION(fmin)
