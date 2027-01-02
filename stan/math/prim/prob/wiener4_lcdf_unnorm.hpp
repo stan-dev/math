@@ -488,12 +488,10 @@ inline auto wiener4_cdf_grad_w(const T_y& y, const T_a& a, const T_v& v,
   const auto K_large = fabs(neg_v) / a * y - wdash;
   const auto lv = log1p(square(neg_v) * y);
   const auto alphK_small = factor - LOG_TWO - lv;
-  // not 0, because K_large_value can also be infinite
+  // above 0, so that K_small is finite also where K_large_value is infinite
   const auto arg = fmin(fmax(exp(alphK_small), 1e-300), 1.0);
   const auto K_small
-      = (arg == 0)
-            ? INFTY
-            : (arg == 1) ? NEGATIVE_INFTY : -sqrt_y / a * inv_Phi(arg) - wdash;
+      = (arg == 1) ? NEGATIVE_INFTY : -sqrt_y / a * inv_Phi(arg) - wdash;
   const auto K_small_value = ceil(fmax(fmax(K_small, K_large), ret_t(1.0)));
 
   if (K_large_value > 4 * K_small_value) {
