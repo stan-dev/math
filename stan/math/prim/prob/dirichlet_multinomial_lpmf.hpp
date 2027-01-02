@@ -5,7 +5,7 @@
 #include <stan/math/prim/err.hpp>
 #include <stan/math/prim/fun/lbeta.hpp>
 #include <stan/math/prim/fun/to_ref.hpp>
-#include <stan/math/prim/fun/digamma.hpp>
+#include <stan/math/prim/fun/digamma_diff.hpp>
 #include <stan/math/prim/fun/log.hpp>
 #include <stan/math/prim/fun/sum.hpp>
 #include <stan/math/prim/fun/as_value_array_or_scalar.hpp>
@@ -71,13 +71,13 @@ inline return_type_t<T_prior_size> dirichlet_multinomial_lpmf(
     return 0.0;
   }
 
-  int n_sum = sum(ns);
+  // Need to treat as double otherwise Eigen's array log truncates
+  auto ns_array = as_array_or_scalar(ns).template cast<double>().eval();
+  const double n_sum = ns_array.sum();
   if (n_sum == 0) {
     return 0.0;
   }
 
-  // Need to treat as double otherwise Eigen's array log truncates
-  auto ns_array = as_array_or_scalar(ns).template cast<double>().eval();
   partials_return_t<T_prior_size> a_sum = sum(alpha_val);
   partials_return_t<T_prior_size> lp(0.0);
   if constexpr (include_summand<propto>::value) {
@@ -90,9 +90,7 @@ inline return_type_t<T_prior_size> dirichlet_multinomial_lpmf(
   auto ops_partials = make_partials_propagator(alpha_ref);
   if constexpr (is_autodiff_v<T_prior_size>) {
     partials<0>(ops_partials)
-        = (ns_array > 0)
-              .select(digamma(alpha_val + ns_array) - digamma(alpha_val), 0.0)
-          + digamma(a_sum) - digamma(a_sum + n_sum);
+        = digamma_diff(alpha_val, ns_array) - digamma_diff(a_sum, n_sum);
   }
   return ops_partials.build(lp);
 }

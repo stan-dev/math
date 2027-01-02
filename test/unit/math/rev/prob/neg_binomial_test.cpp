@@ -1,5 +1,6 @@
 #include <stan/math/rev.hpp>
 #include <test/unit/math/rev/util.hpp>
+#include <test/unit/math/rev/prob/neg_binomial_reference.hpp>
 #include <gtest/gtest.h>
 #include <vector>
 
@@ -27,4 +28,16 @@ TEST_F(AgradRev, ProbDistributionsNegBinomial_derivatives_diff_sizes) {
                       - neg_binomial_lpmf(N, mu_dbl - eps, phi_dbl))
                      / (2 * eps);
   EXPECT_FLOAT_EQ(grad_diff, gradients[0]);
+}
+
+TEST_F(AgradRev, ProbDistributionsNegBinomial_reference_values) {
+  using stan::math::var;
+  for (const auto& ref : neg_binomial_reference_internal::references) {
+    var alpha = ref.alpha;
+    var beta = ref.beta;
+    var lp = stan::math::neg_binomial_lpmf(ref.n, alpha, beta);
+    lp.grad();
+    expect_reference(ref, lp.val(), alpha.adj(), beta.adj());
+    stan::math::recover_memory();
+  }
 }

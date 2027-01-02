@@ -4,6 +4,7 @@
 #include <stan/math/prim/meta.hpp>
 #include <stan/math/prim/err.hpp>
 #include <stan/math/prim/fun/constants.hpp>
+#include <stan/math/prim/fun/lbeta.hpp>
 #include <stan/math/prim/fun/lgamma.hpp>
 #include <stan/math/prim/fun/log.hpp>
 #include <stan/math/prim/fun/sum.hpp>
@@ -16,29 +17,11 @@ template <typename T_shape>
 inline return_type_t<double, T_shape> do_lkj_constant(const T_shape& eta,
                                                       const unsigned int& K) {
   // Lewandowski, Kurowicka, and Joe (2009) theorem 5
-  return_type_t<double, T_shape> constant;
   const int Km1 = K - 1;
-  using stan::math::lgamma;
-  if (eta == 1.0) {
-    // C++ integer division is appropriate in this block
-    Eigen::VectorXd denominator(Km1 / 2);
-    for (int k = 1; k <= denominator.rows(); k++) {
-      denominator(k - 1) = lgamma(2.0 * k);
-    }
-    constant = -denominator.sum();
-    if ((K % 2) == 1) {
-      constant -= 0.25 * (K * K - 1) * LOG_PI - 0.25 * (Km1 * Km1) * LOG_TWO
-                  - Km1 * lgamma(0.5 * (K + 1));
-    } else {
-      constant -= 0.25 * K * (K - 2) * LOG_PI
-                  + 0.25 * (3 * K * K - 4 * K) * LOG_TWO + K * lgamma(0.5 * K)
-                  - Km1 * lgamma(static_cast<double>(K));
-    }
-  } else {
-    constant = Km1 * lgamma(eta + 0.5 * Km1);
-    for (int k = 1; k <= Km1; k++) {
-      constant -= 0.5 * k * LOG_PI + lgamma(eta + 0.5 * (Km1 - k));
-    }
+  return_type_t<double, T_shape> constant(-0.25 * K * Km1 * LOG_PI);
+  for (int k = 1; k <= Km1; k++) {
+    // lgamma(eta + Km1 / 2) - lgamma(eta + (Km1 - k) / 2)
+    constant += lgamma(0.5 * k) - lbeta(0.5 * k, eta + 0.5 * (Km1 - k));
   }
   return constant;
 }

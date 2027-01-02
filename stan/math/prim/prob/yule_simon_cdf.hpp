@@ -4,9 +4,10 @@
 #include <stan/math/prim/meta.hpp>
 #include <stan/math/prim/err.hpp>
 #include <stan/math/prim/fun/constants.hpp>
-#include <stan/math/prim/fun/digamma.hpp>
+#include <stan/math/prim/fun/digamma_diff.hpp>
 #include <stan/math/prim/fun/beta.hpp>
-#include <stan/math/prim/fun/lgamma.hpp>
+#include <stan/math/prim/fun/lbeta.hpp>
+#include <stan/math/prim/fun/log.hpp>
 #include <stan/math/prim/fun/max_size.hpp>
 #include <stan/math/prim/fun/scalar_seq_view.hpp>
 #include <stan/math/prim/fun/size.hpp>
@@ -66,17 +67,15 @@ inline return_type_t<T_alpha> yule_simon_cdf(const T_n& n,
   T_partials_return cdf(1.0);
   auto ops_partials = make_partials_propagator(alpha_ref);
   for (size_t i = 0; i < max_size_seq_view; i++) {
-    auto np1 = n_vec.val(i) + 1.0;
     auto ap1 = alpha_vec.val(i) + 1.0;
-    auto nap1 = n_vec.val(i) + ap1;
-
-    auto ccdf = stan::math::exp(lgamma(ap1) + lgamma(np1) - lgamma(nap1));
+    // lgamma(alpha + 1) + lgamma(n + 1) - lgamma(n + alpha + 1)
+    auto ccdf = stan::math::exp(log(n_vec.val(i)) + lbeta(n_vec.val(i), ap1));
     cdf *= 1.0 - ccdf;
 
     if constexpr (is_autodiff_v<T_alpha>) {
       auto chain_rule_term = -ccdf / (1.0 - ccdf);
       partials<0>(ops_partials)[i]
-          += (digamma(ap1) - digamma(nap1)) * chain_rule_term;
+          += -digamma_diff(ap1, n_vec.val(i)) * chain_rule_term;
     }
   }
 

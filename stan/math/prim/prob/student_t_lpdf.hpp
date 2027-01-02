@@ -17,11 +17,66 @@
 #include <stan/math/prim/fun/square.hpp>
 #include <stan/math/prim/fun/to_ref.hpp>
 #include <stan/math/prim/fun/value_of.hpp>
+#include <stan/math/prim/functor/apply_scalar_unary.hpp>
 #include <stan/math/prim/functor/partials_propagator.hpp>
+#include <array>
 #include <cmath>
 
 namespace stan {
 namespace math {
+
+namespace internal {
+
+// The series below replace the lgamma and digamma differences from this nu on
+inline constexpr double student_t_series_min_nu = 40.0;
+
+// Coefficients c_i of the asymptotic series in z = 2 / nu,
+// lgamma((nu + 1) / 2) - lgamma(nu / 2) = -log(z) / 2 + sum_i c_i z^(2 i + 1)
+inline constexpr std::array<double, 5> student_t_series_coeffs{
+    -1.0 / 8.0, 1.0 / 192.0, -1.0 / 640.0, 17.0 / 14336.0, -31.0 / 18432.0};
+
+/**
+ * Functor for lgamma((nu + 1) / 2) - lgamma(nu / 2) - log(nu) / 2.
+ */
+struct student_t_nu_constant_fun {
+  template <typename T>
+  static inline return_type_t<T> fun(const T& nu) {
+    using T_return = return_type_t<T>;
+    if (nu < student_t_series_min_nu) {
+      return lgamma(0.5 * nu + 0.5) - lgamma(0.5 * nu) - 0.5 * log(nu);
+    }
+    const T_return two_over_nu = 2.0 / nu;
+    const T_return two_over_nu_sq = square(two_over_nu);
+    T_return series = student_t_series_coeffs[4];
+    for (int i = 3; i >= 0; --i) {
+      series = student_t_series_coeffs[i] + two_over_nu_sq * series;
+    }
+    return two_over_nu * series - 0.5 * LOG_TWO;
+  }
+};
+
+/**
+ * Functor for digamma((nu + 1) / 2) - digamma(nu / 2).
+ */
+struct student_t_nu_digamma_fun {
+  template <typename T>
+  static inline return_type_t<T> fun(const T& nu) {
+    using T_return = return_type_t<T>;
+    if (nu < student_t_series_min_nu) {
+      return digamma(0.5 * nu + 0.5) - digamma(0.5 * nu);
+    }
+    const T_return two_over_nu = 2.0 / nu;
+    const T_return two_over_nu_sq = square(two_over_nu);
+    T_return series = -9.0 * student_t_series_coeffs[4];
+    for (int i = 3; i >= 0; --i) {
+      series
+          = -(2 * i + 1) * student_t_series_coeffs[i] + two_over_nu_sq * series;
+    }
+    return 0.5 * two_over_nu + two_over_nu_sq * series;
+  }
+};
+
+}  // namespace internal
 
 /** \ingroup prob_dists
  * The log of the Student-t density for the given y, nu, mean, and
@@ -107,8 +162,9 @@ inline return_type_t<T_y, T_dof, T_loc, T_scale> student_t_lpdf(
     logp -= LOG_SQRT_PI * N;
   }
   if constexpr (include_summand<propto, T_dof>::value) {
-    logp += (sum(lgamma(half_nu + 0.5)) - sum(lgamma(half_nu))
-             - 0.5 * sum(log(nu_val)))
+    logp += sum(apply_scalar_unary<
+                internal::student_t_nu_constant_fun,
+                std::decay_t<decltype(nu_val)>>::apply(nu_val))
             * N / math::size(nu);
   }
   if constexpr (include_summand<propto, T_scale>::value) {
@@ -134,12 +190,11 @@ inline return_type_t<T_y, T_dof, T_loc, T_scale> student_t_lpdf(
                 / (1 + square_y_scaled_over_nu)
             - 1);
     if constexpr (is_autodiff_v<T_dof>) {
-      const auto& digamma_half_nu_plus_half = digamma(half_nu + 0.5);
-      const auto& digamma_half_nu = digamma(half_nu);
+      const auto& digamma_half_nu_diff
+          = apply_scalar_unary<internal::student_t_nu_digamma_fun,
+                               std::decay_t<decltype(nu_val)>>::apply(nu_val);
       edge<1>(ops_partials).partials_
-          = 0.5
-            * (digamma_half_nu_plus_half - digamma_half_nu - log1p_val
-               + rep_deriv / nu_val);
+          = 0.5 * (digamma_half_nu_diff - log1p_val + rep_deriv / nu_val);
     }
     if constexpr (is_autodiff_v<T_scale>) {
       partials<3>(ops_partials) = rep_deriv / sigma_val;

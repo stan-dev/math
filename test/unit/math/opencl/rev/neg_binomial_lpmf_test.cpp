@@ -3,6 +3,7 @@
 #include <stan/math.hpp>
 #include <gtest/gtest.h>
 #include <test/unit/math/opencl/util.hpp>
+#include <test/unit/math/rev/prob/neg_binomial_reference.hpp>
 #include <vector>
 
 TEST(muProbDistributionsNegBinomial, error_checking) {
@@ -170,6 +171,19 @@ TEST(muProbDistributionsNegBinomial, opencl_matches_cpu_big) {
   stan::math::test::compare_cpu_opencl_prim_rev(
       neg_binomial_lpmf_functor_propto, n, alpha.transpose().eval(),
       beta.transpose().eval());
+}
+
+TEST(ProbDistributionsNegBinomial, opencl_reference_values) {
+  using stan::math::var;
+  for (const auto& ref : neg_binomial_reference_internal::references) {
+    stan::math::matrix_cl<int> n_cl(std::vector<int>{ref.n});
+    var alpha = ref.alpha;
+    var beta = ref.beta;
+    var lp = stan::math::neg_binomial_lpmf(n_cl, alpha, beta);
+    lp.grad();
+    expect_reference(ref, lp.val(), alpha.adj(), beta.adj());
+    stan::math::recover_memory();
+  }
 }
 
 #endif
