@@ -21,6 +21,10 @@ namespace math {
 
 inline MatrixXd rsqrt(const MatrixXd& a) { return stan::math::inv_sqrt(a); }
 
+inline MatrixXd lgamma_stirling_diff(const MatrixXd& a) {
+  return a.unaryExpr([](double x) { return lgamma_stirling_diff(x); });
+}
+
 }  // namespace math
 }  // namespace stan
 
@@ -91,6 +95,7 @@ TEST_UNARY_FUNCTION(atanh)
 
 TEST_UNARY_FUNCTION(tgamma)
 TEST_UNARY_FUNCTION(lgamma)
+TEST_UNARY_FUNCTION(lgamma_stirling_diff)
 TEST_UNARY_FUNCTION(erf)
 TEST_UNARY_FUNCTION(erfc)
 TEST_UNARY_FUNCTION(erfcx)
@@ -191,6 +196,21 @@ TEST(KernelGenerator, multiple_operations_accepts_lvalue_test) {
   MatrixXd res = stan::math::from_matrix_cl(res_cl);
   MatrixXd correct = stan::math::exp(stan::math::sin(m1));
   EXPECT_NEAR_REL(correct, res);
+}
+
+TEST(KernelGenerator, lgamma_stirling_diff_large_test) {
+  MatrixXd m1(3, 1);
+  m1 << 10, 1e3, 1e8;
+
+  matrix_cl<double> m1_cl(m1);
+  // x * lgamma_stirling_diff(x) is near 1 / 12 for all x
+  matrix_cl<double> res_cl = stan::math::elt_multiply(
+      m1_cl, stan::math::lgamma_stirling_diff(m1_cl));
+
+  MatrixXd res = stan::math::from_matrix_cl(res_cl);
+  for (int i = 0; i < m1.size(); i++) {
+    EXPECT_NEAR(res(i), m1(i) * stan::math::lgamma_stirling_diff(m1(i)), 1e-15);
+  }
 }
 
 TEST(KernelGenerator, multiple_operations_with_includes_test) {

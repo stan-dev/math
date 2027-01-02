@@ -3,6 +3,8 @@
 #include <stan/math.hpp>
 #include <gtest/gtest.h>
 #include <test/unit/math/opencl/util.hpp>
+#include <test/unit/util.hpp>
+#include <test/unit/math/rev/prob/beta_binomial_lpmf_reference.hpp>
 #include <vector>
 
 TEST(ProbDistributionsBetaBinomial, error_checking) {
@@ -214,6 +216,80 @@ TEST(ProbDistributionsBetaBinomial, opencl_matches_cpu_big) {
   stan::math::test::compare_cpu_opencl_prim_rev(
       beta_binomial_lpmf_functor_propto, n, N, alpha.transpose().eval(),
       beta.transpose().eval());
+}
+
+TEST(ProbDistributionsBetaBinomial, opencl_n_outside_support) {
+  stan::math::matrix_cl<int> N_cl(std::vector<int>{5, 5, 5});
+  stan::math::matrix_cl<double> beta_cl(std::vector<double>{0.3, 1.8, 1.2});
+  Eigen::VectorXd alpha(3);
+  alpha << 0.3, 1.8, 1.3;
+  for (int outside : {-1, 6}) {
+    stan::math::matrix_cl<int> n_cl(std::vector<int>{2, outside, 1});
+    stan::math::var_value<stan::math::matrix_cl<double>> alpha_cl
+        = stan::math::to_matrix_cl(alpha);
+    stan::math::var lp
+        = stan::math::beta_binomial_lpmf<true>(n_cl, N_cl, alpha_cl, beta_cl);
+    EXPECT_EQ(lp.val(), stan::math::LOG_ZERO);
+    lp.grad();
+    EXPECT_TRUE(stan::math::from_matrix_cl(alpha_cl.adj()).isZero(0.0));
+    stan::math::recover_memory();
+  }
+}
+
+TEST(ProbDistributionsBetaBinomial, opencl_scalar_shape_error_message) {
+  stan::math::matrix_cl<int> n_cl(std::vector<int>{2, 0});
+  stan::math::matrix_cl<int> N_cl(std::vector<int>{5, 5});
+  EXPECT_THROW_MSG(stan::math::beta_binomial_lpmf(n_cl, N_cl, -0.5, 2.0),
+                   std::domain_error, "First prior sample size parameter");
+  EXPECT_THROW_MSG(stan::math::beta_binomial_lpmf(n_cl, N_cl, 0.5, -2.0),
+                   std::domain_error, "Second prior sample size parameter");
+}
+
+TEST(ProbDistributionsBetaBinomial, opencl_matches_cpu_small_and_large_shapes) {
+  std::vector<int> n{3, 0, 12, 7};
+  std::vector<int> N{5, 9, 12, 40};
+  Eigen::VectorXd alpha(4);
+  alpha << 0.5, 900.0, 1e3, 3e10;
+  Eigen::VectorXd beta(4);
+  beta << 25.0, 3e3, 1e7, 2e10;
+  stan::math::test::compare_cpu_opencl_prim_rev(beta_binomial_lpmf_functor, n,
+                                                N, alpha, beta);
+  stan::math::test::compare_cpu_opencl_prim_rev(beta_binomial_lpmf_functor, n,
+                                                N, alpha, 1500.0);
+  stan::math::test::compare_cpu_opencl_prim_rev(beta_binomial_lpmf_functor, 4,
+                                                9, 1500.0, alpha);
+}
+
+TEST(ProbDistributionsBetaBinomial, opencl_reference_values) {
+  using stan::math::var;
+  for (const auto& ref : beta_binomial_reference_internal::references) {
+    stan::math::matrix_cl<int> n_cl(std::vector<int>{ref.n});
+    stan::math::matrix_cl<int> N_cl(std::vector<int>{ref.N});
+    Eigen::Matrix<var, Eigen::Dynamic, 1> alpha(1);
+    alpha << ref.alpha;
+    Eigen::Matrix<var, Eigen::Dynamic, 1> beta(1);
+    beta << ref.beta;
+    var lp = stan::math::beta_binomial_lpmf(n_cl, N_cl,
+                                            stan::math::to_matrix_cl(alpha),
+                                            stan::math::to_matrix_cl(beta));
+    lp.grad();
+    expect_reference(ref, lp.val(), alpha(0).adj(), beta(0).adj(), 1e-12);
+    stan::math::recover_memory();
+  }
+}
+
+TEST(ProbDistributionsBetaBinomial, opencl_scalar_shapes_reference_values) {
+  using stan::math::var;
+  for (const auto& ref : beta_binomial_reference_internal::references) {
+    stan::math::matrix_cl<int> n_cl(std::vector<int>{ref.n});
+    stan::math::matrix_cl<int> N_cl(std::vector<int>{ref.N});
+    var alpha = ref.alpha;
+    var beta = ref.beta;
+    var lp = stan::math::beta_binomial_lpmf(n_cl, N_cl, alpha, beta);
+    lp.grad();
+    expect_reference(ref, lp.val(), alpha.adj(), beta.adj(), 1e-12);
+    stan::math::recover_memory();
+  }
 }
 
 #endif
